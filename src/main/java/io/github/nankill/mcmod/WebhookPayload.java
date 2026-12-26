@@ -7,18 +7,12 @@ import java.net.InetAddress;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.network.DisconnectionInfo;
 import net.minecraft.text.Text;
-import oshi.SystemInfo;
-import oshi.hardware.CentralProcessor;
-import oshi.hardware.GlobalMemory;
-import oshi.hardware.GraphicsCard;
-import oshi.software.os.OSProcess;
 
 public record WebhookPayload(String username, String content, List<Embed> embeds) {
     private static final int MAX_FIELD_VALUE_LEN = 900;
@@ -36,7 +30,6 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         if (!config.enableStartupMessage) {
             return empty();
         }
-
         Instant now = Instant.now();
         List<Field> gameFields = new ArrayList<>();
         gameFields.add(new Field("Player", safe(startupPlayer(client)), true));
@@ -54,13 +47,13 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         systemFields.add(new Field("OS", safe(osName()), true));
         systemFields.add(new Field("Java", safe(javaName()), true));
         systemFields.add(new Field("Hostname", safe(hostname()), true));
-        systemFields.add(new Field("CPU", safe(cpuName()), false));
-        systemFields.add(new Field("CPU Cores", safe(cpuCores()), true));
-        systemFields.add(new Field("System RAM", safe(systemRam()), true));
+        systemFields.add(new Field("CPU", "unknown", false));
+        systemFields.add(new Field("CPU Cores", "unknown", true));
+        systemFields.add(new Field("System RAM", "unknown", true));
         systemFields.add(new Field("Process", safe(processInfo()), true));
-        systemFields.add(new Field("Process RSS", safe(processRss()), true));
+        systemFields.add(new Field("Process RSS", "unknown", true));
         systemFields.add(new Field("Heap", safe(heapUsage()), true));
-        systemFields.add(new Field("GPU", safeLimit(gpuInfo()), false));
+        systemFields.add(new Field("GPU", "unknown", false));
 
         Embed gameEmbed = new Embed("Client Opened", "Minecraft client has started", parseColor("#f1c40f"), gameFields);
         Embed systemEmbed = new Embed("System Snapshot", "Best-effort machine/runtime details", parseColor("#95a5a6"), systemFields);
@@ -100,21 +93,20 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         if (!config.enableHealthcheck) {
             return empty();
         }
-
         Embed embed = new Embed(
-            "Healthcheck",
-            config.healthcheckMessage,
-            parseColor("#3498db"),
-            List.of(
-                new Field("Player", sessionState.playerName(), true),
-                new Field("Server", sessionState.serverAddress(), true),
-                new Field("Window", safe(windowSize(client)), true),
-                new Field("FPS", safe(String.valueOf(readFps(client))), true),
-                new Field("CPU (Process)", safe(processCpu()), true),
-                new Field("RAM (Heap)", safe(heapUsage()), true),
-                new Field("RAM (RSS)", safe(processRss()), true),
-                new Field("Checked", DiscordTimestamps.full(Instant.now()), false)
-            )
+                "Healthcheck",
+                config.healthcheckMessage,
+                parseColor("#3498db"),
+                List.of(
+                        new Field("Player", sessionState.playerName(), true),
+                        new Field("Server", sessionState.serverAddress(), true),
+                        new Field("Window", safe(windowSize(client)), true),
+                        new Field("FPS", safe(String.valueOf(readFps(client))), true),
+                        new Field("CPU (Process)", safe(processCpu()), true),
+                        new Field("RAM (Heap)", safe(heapUsage()), true),
+                        new Field("RAM (RSS)", "unknown", true),
+                        new Field("Checked", DiscordTimestamps.full(Instant.now()), false)
+                )
         );
         return new WebhookPayload("mc-mod", null, List.of(embed));
     }
@@ -170,10 +162,9 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
             if (byId != null) {
                 return byId.toString();
             }
-            return version == null ? "unknown" : version.toString();
         } catch (Exception ignored) {
-            return "unknown";
         }
+        return "unknown";
     }
 
     private static String startupPlayer(MinecraftClient client) {
@@ -190,9 +181,9 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
 
     private static String modVersion(String modId) {
         return FabricLoader.getInstance()
-            .getModContainer(modId)
-            .map(container -> container.getMetadata().getVersion().getFriendlyString())
-            .orElse("unknown");
+                .getModContainer(modId)
+                .map(container -> container.getMetadata().getVersion().getFriendlyString())
+                .orElse("unknown");
     }
 
     private static String windowSize(MinecraftClient client) {
@@ -204,7 +195,6 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
 
     private static int readFps(MinecraftClient client) {
         if (client == null) return -1;
-        // Try common accessor method names
         String[] methods = {"getCurrentFps", "getFps", "getFrameRate", "getFramerate", "getAverageFps", "getFrames"};
         for (String m : methods) {
             Object value = invokeNoArg(client, m);
@@ -212,7 +202,6 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
                 return number.intValue();
             }
         }
-        // Try scanning fields for a field name containing "fps"
         try {
             java.lang.reflect.Field[] fields = MinecraftClient.class.getDeclaredFields();
             for (java.lang.reflect.Field f : fields) {
@@ -234,9 +223,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
     }
 
     private static String osName() {
-        return System.getProperty("os.name", "unknown") + " "
-            + System.getProperty("os.version", "unknown") + " ("
-            + System.getProperty("os.arch", "unknown") + ")";
+        return System.getProperty("os.name", "unknown") + " " + System.getProperty("os.version", "unknown") + " (" + System.getProperty("os.arch", "unknown") + ")";
     }
 
     private static String hostname() {
@@ -272,74 +259,6 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
                 return "unknown";
             }
             return String.format("%.1f%%", load * 100.0d);
-        } catch (Exception ignored) {
-            return "unknown";
-        }
-    }
-
-    private static String processRss() {
-        try {
-            SystemInfo systemInfo = new SystemInfo();
-            OSProcess process = systemInfo.getOperatingSystem().getProcess((int) ProcessHandle.current().pid());
-            if (process == null) {
-                return "unknown";
-            }
-            return toMiB(process.getResidentSetSize()) + " MiB";
-        } catch (Exception ignored) {
-            return "unknown";
-        }
-    }
-
-    private static String cpuName() {
-        try {
-            SystemInfo systemInfo = new SystemInfo();
-            CentralProcessor cpu = systemInfo.getHardware().getProcessor();
-            if (cpu == null) {
-                return "unknown";
-            }
-            return cpu.getProcessorIdentifier().getName();
-        } catch (Exception ignored) {
-            return "unknown";
-        }
-    }
-
-    private static String cpuCores() {
-        try {
-            SystemInfo systemInfo = new SystemInfo();
-            CentralProcessor cpu = systemInfo.getHardware().getProcessor();
-            if (cpu == null) {
-                return "unknown";
-            }
-            return cpu.getPhysicalProcessorCount() + " physical / " + cpu.getLogicalProcessorCount() + " logical";
-        } catch (Exception ignored) {
-            return "unknown";
-        }
-    }
-
-    private static String systemRam() {
-        try {
-            SystemInfo systemInfo = new SystemInfo();
-            GlobalMemory memory = systemInfo.getHardware().getMemory();
-            if (memory == null) {
-                return "unknown";
-            }
-            long used = memory.getTotal() - memory.getAvailable();
-            return toMiB(used) + " MiB / " + toMiB(memory.getTotal()) + " MiB";
-        } catch (Exception ignored) {
-            return "unknown";
-        }
-    }
-
-    private static String gpuInfo() {
-        try {
-            SystemInfo systemInfo = new SystemInfo();
-            List<GraphicsCard> gpus = systemInfo.getHardware().getGraphicsCards();
-            if (gpus == null || gpus.isEmpty()) {
-                return "unknown";
-            }
-            return gpus.stream()
-                .map(card -> safe(card.getName()) + " (" + safe(card.getVendor()) + ")")
-                .collect(Collectors.joining(" | "));
         } catch (Exception ignored) {
             return "unknown";
         }
