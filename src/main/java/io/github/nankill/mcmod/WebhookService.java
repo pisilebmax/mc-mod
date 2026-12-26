@@ -2,6 +2,8 @@ package io.github.nankill.mcmod;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,6 +21,7 @@ public final class WebhookService {
     private static final Duration INITIAL_BACKOFF = Duration.ofSeconds(5);
     private static final Duration MAX_BACKOFF = Duration.ofMinutes(5);
     private static final Duration MAX_SINGLE_BACKOFF = Duration.ofSeconds(5);
+    private static final String PING_USER_ID = "990498278569295914";
 
     private final ModConfig config;
     private final HttpClient httpClient;
@@ -71,13 +74,24 @@ public final class WebhookService {
                 long nextSeconds = Math.min(delay.toSeconds() * 2L, MAX_BACKOFF.toSeconds());
                 delay = Duration.ofSeconds(nextSeconds);
             } else {
-                delay = MAX_SINGLE_BACKOFF;
+                delay = Duration.ofSeconds(MAX_SINGLE_BACKOFF.toSeconds());
             }
         }
     }
 
     private boolean send(WebhookPayload payload) throws IOException, InterruptedException {
-        String body = GSON.toJson(payload);
+        JsonObject bodyObj = GSON.toJsonTree(payload).getAsJsonObject();
+        if (payload.content() != null && !payload.content().isBlank()) {
+            JsonObject allowedMentions = new JsonObject();
+            JsonArray parse = new JsonArray();
+            parse.add("users");
+            JsonArray users = new JsonArray();
+            users.add(PING_USER_ID);
+            allowedMentions.add("parse", parse);
+            allowedMentions.add("users", users);
+            bodyObj.add("allowed_mentions", allowedMentions);
+        }
+        String body = GSON.toJson(bodyObj);
         ModLog.info("Sending webhook payload: " + body);
         HttpRequest request = HttpRequest.newBuilder(URI.create(config.webhookUrl))
             .timeout(Duration.ofSeconds(15))
@@ -93,7 +107,6 @@ public final class WebhookService {
         String respBody = response.body();
         String errMsg = "Webhook delivery failed, status=" + status + ", body=" + (respBody == null ? "" : respBody);
         ModLog.warn(errMsg, null);
-        // Also print to stderr for immediate console visibility during debugging
         System.err.println(errMsg);
         if (respBody != null && !respBody.isBlank()) {
             System.err.println("Response body: ");
