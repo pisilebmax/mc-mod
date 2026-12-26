@@ -12,7 +12,6 @@ import net.minecraft.world.World;
 
 public final class FishingBot {
     private static final Pattern RARITY_PATTERN = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)cm\\s*\\|\\s*([A-Z]+)");
-    private static final long REEL_CLICK_INTERVAL_MS = 500L;
     private static final long SIREN_PAUSE_MS = 1500L;
     private static final long TIMEOUT_WAITING_BITE_MS = 60_000L;
     private static final long TIMEOUT_WAITING_HOOK_MS = 3_000L;
@@ -35,6 +34,10 @@ public final class FishingBot {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    public String getStateName() {
+        return state.name();
     }
 
     public void toggle(MinecraftClient client) {
@@ -150,7 +153,10 @@ public final class FishingBot {
         if (now - lastSirenTime < SIREN_PAUSE_MS) {
             return;
         }
-        if (now - lastReelClickTime >= REEL_CLICK_INTERVAL_MS) {
+        long reelInterval = McModClient.CONFIG != null ? McModClient.CONFIG.fishingReelIntervalMs : 60L;
+        if (reelInterval < 40L) reelInterval = 40L;
+        if (reelInterval > 100L) reelInterval = 100L;
+        if (now - lastReelClickTime >= reelInterval) {
             doRightClick(client);
             lastReelClickTime = now;
         }
