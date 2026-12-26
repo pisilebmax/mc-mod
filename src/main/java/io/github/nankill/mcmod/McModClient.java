@@ -16,7 +16,7 @@ public final class McModClient implements ClientModInitializer {
     static final ModConfig CONFIG = ModConfig.load();
     static final WebhookService WEBHOOK_SERVICE = new WebhookService(CONFIG);
     static final SessionState SESSION_STATE = new SessionState();
-    static final AlertController ALERT_CONTROLLER = new AlertController(CONFIG, SESSION_STATE, WEBHOOK_SERVICE);
+    public static final AlertController ALERT_CONTROLLER = new AlertController(CONFIG, SESSION_STATE, WEBHOOK_SERVICE);
     private static KeyBinding toggleAfkKey;
 
     @Override
