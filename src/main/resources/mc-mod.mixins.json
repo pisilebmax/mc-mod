@@ -3,7 +3,8 @@
   "package": "io.github.nankill.mcmod",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "DeathMessageMixin"
+    "DeathMessageMixin",
+    "TitleMessageMixin"
   ],
   "injectors": {
     "defaultRequire": 1
