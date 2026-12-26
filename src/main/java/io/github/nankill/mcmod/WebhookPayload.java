@@ -16,10 +16,22 @@ import net.minecraft.text.Text;
 
 public record WebhookPayload(String username, String content, List<Embed> embeds) {
     private static final int MAX_FIELD_VALUE_LEN = 900;
+    private static final String PING_USER_ID = "990498278569295914";
+
+    private static String buildMention(boolean critical) {
+        if (!critical) {
+            return null;
+        }
+        return "<@" + PING_USER_ID + ">";
+    }
 
     public static WebhookPayload alert(String title, String description, String color, List<Field> fields) {
+        return alert(title, description, color, fields, false);
+    }
+
+    public static WebhookPayload alert(String title, String description, String color, List<Field> fields, boolean critical) {
         Embed embed = new Embed(safe(title), safe(description), parseColor(color), fields == null ? List.of() : fields);
-        return new WebhookPayload("mc-mod", null, List.of(embed));
+        return new WebhookPayload("mc-mod", buildMention(critical), List.of(embed));
     }
 
     public static Field field(String name, String value, boolean inline) {
@@ -64,7 +76,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         if (!config.enableJoinMessage) {
             return empty();
         }
-        return build("Join", "Player joined the server", sessionState, null, client, "#2ecc71");
+        return build("Join", "Player joined the server", sessionState, null, client, "#2ecc71", false);
     }
 
     public static WebhookPayload disconnect(ModConfig config, SessionState sessionState, MinecraftClient client, ClientPlayNetworkHandler handler) {
@@ -78,7 +90,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
                 reason = info.reason().getString();
             }
         }
-        return build("Disconnect", "Player left the server", sessionState, reason, client, "#e74c3c");
+        return build("Disconnect", "Player left the server", sessionState, reason, client, "#e74c3c", true);
     }
 
     public static WebhookPayload death(ModConfig config, SessionState sessionState, MinecraftClient client, Text message) {
@@ -86,7 +98,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
             return empty();
         }
         String deathMessage = message == null ? "unknown" : message.getString();
-        return build("Death", safe(deathMessage), sessionState, null, client, "#c0392b");
+        return build("Death", safe(deathMessage), sessionState, null, client, "#c0392b", true);
     }
 
     public static WebhookPayload healthcheck(ModConfig config, SessionState sessionState, MinecraftClient client) {
@@ -111,7 +123,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         return new WebhookPayload("mc-mod", null, List.of(embed));
     }
 
-    private static WebhookPayload build(String title, String description, SessionState sessionState, String reason, MinecraftClient client, String color) {
+    private static WebhookPayload build(String title, String description, SessionState sessionState, String reason, MinecraftClient client, String color, boolean critical) {
         Instant now = Instant.now();
         List<Field> fields = new ArrayList<>();
         fields.add(new Field("Player", sessionState.playerName(), true));
@@ -128,7 +140,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
             }
         }
         Embed embed = new Embed(title, description, parseColor(color), fields);
-        return new WebhookPayload("mc-mod", null, List.of(embed));
+        return new WebhookPayload("mc-mod", buildMention(critical), List.of(embed));
     }
 
     private static Integer parseColor(String color) {
