@@ -41,6 +41,7 @@ public class ModConfig {
     public int fishingHotbarSwitchSlot = 2;
     public int fishingSwitchDelayMs = 2000;
     public int fishingReelIntervalMs = 60;
+    public long fishingWaitBiteTimeoutMs = 25000L;
 
     public ModConfig() {
     }
@@ -91,6 +92,7 @@ public class ModConfig {
         this.fishingHotbarSwitchSlot = file.fishingHotbarSwitchSlot;
         this.fishingSwitchDelayMs = file.fishingSwitchDelayMs;
         this.fishingReelIntervalMs = file.fishingReelIntervalMs;
+        this.fishingWaitBiteTimeoutMs = file.fishingWaitBiteTimeoutMs;
     }
 
     public void validate() {
@@ -106,6 +108,8 @@ public class ModConfig {
         if (fishingSwitchDelayMs > 10000) fishingSwitchDelayMs = 10000;
         if (fishingReelIntervalMs < 40) fishingReelIntervalMs = 40;
         if (fishingReelIntervalMs > 100) fishingReelIntervalMs = 100;
+        if (fishingWaitBiteTimeoutMs < 10_000L) fishingWaitBiteTimeoutMs = 10_000L;
+        if (fishingWaitBiteTimeoutMs > 60_000L) fishingWaitBiteTimeoutMs = 60_000L;
     }
 
     public static class ModConfigFile {
@@ -137,5 +141,6 @@ public class ModConfig {
         public int fishingHotbarSwitchSlot = 2;
         public int fishingSwitchDelayMs = 2000;
         public int fishingReelIntervalMs = 60;
+        public long fishingWaitBiteTimeoutMs = 25000L;
     }
 }
