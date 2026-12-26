@@ -91,7 +91,7 @@ public final class AlertController {
         if (rawMessage == null || rawMessage.isBlank()) {
             return;
         }
-        String senderName = sender == null ? "" : sender.getName();
+        String senderName = sender == null ? "" : sender.name();
         if (!senderName.isBlank()
                 && normalize(senderName).equals(normalize(sessionState.playerName()))) {
             return;
