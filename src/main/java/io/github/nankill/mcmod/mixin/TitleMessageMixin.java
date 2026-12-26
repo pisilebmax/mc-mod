@@ -18,7 +18,7 @@ public class TitleMessageMixin {
 
     @Inject(method = "onTitle", at = @At("TAIL"))
     private void mcmod$onTitle(TitleS2CPacket packet, CallbackInfo ci) {
-        Text title = packet.getText();
+        Text title = packet.text();
         if (title == null) return;
         String raw = title.getString();
         if (raw == null) return;
@@ -31,7 +31,7 @@ public class TitleMessageMixin {
 
     @Inject(method = "onSubtitle", at = @At("TAIL"))
     private void mcmod$onSubtitle(SubtitleS2CPacket packet, CallbackInfo ci) {
-        Text subtitle = packet.getText();
+        Text subtitle = packet.text();
         if (subtitle == null) return;
         String raw = subtitle.getString();
         if (raw == null) return;
