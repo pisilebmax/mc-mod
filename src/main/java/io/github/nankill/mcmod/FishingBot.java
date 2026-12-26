@@ -13,11 +13,12 @@ import net.minecraft.world.World;
 public final class FishingBot {
     private static final Pattern RARITY_PATTERN = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)cm\\s*\\|\\s*([A-Z]+)");
     private static final long SIREN_PAUSE_MS = 1500L;
-    private static final long TIMEOUT_WAITING_BITE_MS = 60_000L;
     private static final long TIMEOUT_WAITING_HOOK_MS = 3_000L;
     private static final long TIMEOUT_PREPARE_REEL_MS = 3_000L;
     private static final long TIMEOUT_COUNTDOWN_MS = 10_000L;
     private static final long TIMEOUT_REELING_MS = 20_000L;
+    private static final long BOBBER_LOST_GRACE_MS = 2_000L;
+    private static final long CAST_FAIL_GRACE_MS = 2_000L;
     private static final int CAST_ATTEMPT_LIMIT = 100;
 
     private enum State {
@@ -31,6 +32,7 @@ public final class FishingBot {
     private long lastReelClickTime = 0L;
     private RegistryKey<World> lastDimension = null;
     private int castAttempts = 0;
+    private boolean bobberWasDetected = false;
 
     public boolean isEnabled() {
         return enabled;
@@ -44,10 +46,12 @@ public final class FishingBot {
         enabled = !enabled;
         if (enabled) {
             transition(State.CASTING, System.currentTimeMillis());
+            bobberWasDetected = false;
             sendActionBar(client, "§a[mc-mod] Fishing bot: ON");
             MessageLogger.log("FISHING", "Bot toggled ON");
         } else {
             state = State.IDLE;
+            bobberWasDetected = false;
             sendActionBar(client, "§c[mc-mod] Fishing bot: OFF");
             MessageLogger.log("FISHING", "Bot toggled OFF");
         }
@@ -57,6 +61,7 @@ public final class FishingBot {
         if (!enabled) return;
         enabled = false;
         state = State.IDLE;
+        bobberWasDetected = false;
         sendActionBar(client, "§c[mc-mod] Fishing bot: OFF (auto)");
         MessageLogger.log("FISHING", "Bot auto-disabled");
     }
@@ -69,6 +74,7 @@ public final class FishingBot {
         state = State.IDLE;
         lastDimension = null;
         castAttempts = 0;
+        bobberWasDetected = false;
     }
 
     public void onClientTick(MinecraftClient client) {
@@ -90,6 +96,24 @@ public final class FishingBot {
         if (!enabled) return;
 
         long now = System.currentTimeMillis();
+
+        // Pre-check: deteksi bobber hilang saat state fishing aktif
+        if (state == State.WAITING_BITE
+                || state == State.WAITING_HOOK
+                || state == State.PREPARE_REEL
+                || state == State.COUNTDOWN
+                || state == State.REELING) {
+
+            if (client.player.fishHook != null) {
+                bobberWasDetected = true;
+            } else if (bobberWasDetected && now - stateStartTime > BOBBER_LOST_GRACE_MS) {
+                MessageLogger.log("FISHING", "Bobber lost - recasting");
+                transition(State.CASTING, now);
+                bobberWasDetected = false;
+                return;
+            }
+        }
+
         switch (state) {
             case IDLE:
                 state = State.CASTING;
@@ -99,7 +123,10 @@ public final class FishingBot {
                 handleCasting(client, now);
                 break;
             case WAITING_BITE:
-                if (now - stateStartTime > TIMEOUT_WAITING_BITE_MS) {
+                long waitTimeout = McModClient.CONFIG != null ? McModClient.CONFIG.fishingWaitBiteTimeoutMs : 25000L;
+                if (waitTimeout < 10_000L) waitTimeout = 10_000L;
+                if (waitTimeout > 60_000L) waitTimeout = 60_000L;
+                if (now - stateStartTime > waitTimeout) {
                     transition(State.CASTING, now);
                 }
                 break;
@@ -142,6 +169,7 @@ public final class FishingBot {
         castAttempts = 0;
         doRightClick(client);
         transition(State.WAITING_BITE, now);
+        bobberWasDetected = false;
         MessageLogger.log("FISHING", "Cast sent");
     }
 
@@ -162,6 +190,21 @@ public final class FishingBot {
         }
     }
 
+    public void onGameMessage(String message) {
+        if (!enabled || message == null) return;
+        long now = System.currentTimeMillis();
+
+        boolean castFail = message.contains("You do not meet the requirements to use this item")
+                || message.contains("You can't use that here")
+                || message.contains("You cannot fish here")
+                || message.contains("You are too far away");
+
+        if (castFail && state == State.WAITING_BITE && now - stateStartTime < CAST_FAIL_GRACE_MS) {
+            MessageLogger.log("FISHING", "Cast failed - disabling bot");
+            disable(MinecraftClient.getInstance());
+        }
+    }
+
     public void onTitle(String title) {
         if (!enabled || title == null) return;
         long now = System.currentTimeMillis();
@@ -175,6 +218,7 @@ public final class FishingBot {
         if (title.contains("IT GOT AWAY")) {
             MessageLogger.log("FISHING", "Fail: IT GOT AWAY");
             transition(State.CASTING, now);
+            bobberWasDetected = false;
             return;
         }
 
@@ -245,9 +289,11 @@ public final class FishingBot {
             int switchSlot = Math.max(0, Math.min(8, configured - 1));
             switchHotbar(client, switchSlot);
             transition(State.SWITCH_HOTBAR, now);
+            bobberWasDetected = false;
             MessageLogger.log("FISHING", "Catch: " + rarity + " - switching hotbar");
         } else {
             transition(State.CASTING, now);
+            bobberWasDetected = false;
             MessageLogger.log("FISHING", "Catch: " + rarity + " - staying");
         }
     }
