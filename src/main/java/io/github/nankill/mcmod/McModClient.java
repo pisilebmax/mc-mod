@@ -11,96 +11,126 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-public final class McModClient implements ClientModInitializer {
-    public static final ModConfig CONFIG = ModConfig.load();
+public class McModClient implements ClientModInitializer {
+    public static final Logger LOGGER = LoggerFactory.getLogger("mc-mod");
+    public static final ModConfig CONFIG = new ModConfig();
     public static final WebhookService WEBHOOK_SERVICE = new WebhookService(CONFIG);
     public static final SessionState SESSION_STATE = new SessionState();
     public static final AlertController ALERT_CONTROLLER = new AlertController(CONFIG, SESSION_STATE, WEBHOOK_SERVICE);
-    private static KeyBinding toggleAfkKey;
-    private static KeyBinding reloadConfigKey;
+    public static final FishingBot FISHING_BOT = new FishingBot();
+
+    public static KeyBinding AFK_KEY;
+    public static KeyBinding RELOAD_KEY;
+    public static KeyBinding FISHING_KEY;
+
+    private static long nextHealthcheckTime = 0L;
 
     @Override
     public void onInitializeClient() {
+        CONFIG.reload();
         MessageLogger.startSession();
 
-        KeyBinding.Category category = KeyBinding.Category.create(
-                Identifier.of("mcmod", "main")
-        );
-        toggleAfkKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        AFK_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.mcmod.toggle_afk",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_K,
-                category
+                "key.category.mcmod.main"
         ));
-        reloadConfigKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+
+        RELOAD_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.mcmod.reload_config",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_UNKNOWN,
-                category
+                "key.category.mcmod.main"
         ));
 
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
-            dispatcher.register(ClientCommandManager.literal("mcmod")
-                    .then(ClientCommandManager.literal("reload")
-                            .executes(context -> {
-                                boolean ok = CONFIG.reload();
-                                context.getSource().sendFeedback(Text.literal(
-                                        ok ? "mc-mod config reloaded" : "mc-mod config reload failed (see log)"
-                                ));
-                                return ok ? 1 : 0;
-                            })));
-        });
+        FISHING_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.mcmod.toggle_fishing",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN,
+                "key.category.mcmod.main"
+        ));
 
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
-            WebhookPayload payload = WebhookPayload.startup(CONFIG, client);
-            WEBHOOK_SERVICE.enqueue(payload);
-        });
-
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            SESSION_STATE.onJoin(client);
-            ALERT_CONTROLLER.onJoin(client);
-            WebhookPayload payload = WebhookPayload.join(CONFIG, SESSION_STATE, client);
-            WEBHOOK_SERVICE.enqueue(payload);
-            HealthcheckScheduler.startIfNeeded(CONFIG, SESSION_STATE, client, WEBHOOK_SERVICE);
-        });
-
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            HealthcheckScheduler.stop();
-            SESSION_STATE.onDisconnect();
-            ALERT_CONTROLLER.onDisconnect();
-            WebhookPayload payload = WebhookPayload.disconnect(CONFIG, SESSION_STATE, client, handler);
-            WEBHOOK_SERVICE.enqueue(payload);
-        });
-
-        ClientTickEvents.END_CLIENT_TICK.register(ALERT_CONTROLLER::onClientTick);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (toggleAfkKey.wasPressed()) {
+            while (AFK_KEY.wasPressed()) {
                 ALERT_CONTROLLER.toggleAfkMode();
+            }
+            while (RELOAD_KEY.wasPressed()) {
+                CONFIG.reload();
                 if (client.player != null) {
-                    String status = ALERT_CONTROLLER.isAfkModeEnabled() ? "ON" : "OFF";
-                    client.player.sendMessage(Text.literal("AFK notifications: " + status), true);
+                    client.player.sendMessage(Text.literal("§a[mc-mod] Config reloaded"), false);
                 }
             }
-            while (reloadConfigKey.wasPressed()) {
-                boolean ok = CONFIG.reload();
-                if (client.player != null) {
-                    client.player.sendMessage(Text.literal(
-                            ok ? "mc-mod config reloaded" : "mc-mod config reload failed (see log)"
-                    ), true);
+            while (FISHING_KEY.wasPressed()) {
+                FISHING_BOT.toggle(client);
+            }
+            ALERT_CONTROLLER.onClientTick(client);
+            FISHING_BOT.onClientTick(client);
+
+            if (CONFIG.enableHealthcheck && nextHealthcheckTime > 0L) {
+                long now = System.currentTimeMillis();
+                if (now >= nextHealthcheckTime) {
+                    WebhookPayload payload = WebhookPayload.healthcheck(CONFIG, SESSION_STATE, client);
+                    if (!payload.isEmpty()) {
+                        WEBHOOK_SERVICE.enqueue(payload);
+                    }
+                    nextHealthcheckTime = now + (CONFIG.healthcheckMinutes * 60_000L);
                 }
             }
         });
 
         ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> {
+            if (message == null) return;
             MessageLogger.log("CHAT", message.getString());
             ALERT_CONTROLLER.onChatMessage(message, sender);
         });
+
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            if (message == null) return;
             MessageLogger.log(overlay ? "ACTIONBAR" : "GAME", message.getString());
             ALERT_CONTROLLER.onGameMessage(message, overlay);
+        });
+
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            SESSION_STATE.setSession(client);
+            ALERT_CONTROLLER.onJoin(client);
+            WebhookPayload payload = WebhookPayload.join(CONFIG, SESSION_STATE, client);
+            if (!payload.isEmpty()) {
+                WEBHOOK_SERVICE.enqueue(payload);
+            }
+            nextHealthcheckTime = System.currentTimeMillis() + (CONFIG.healthcheckMinutes * 60_000L);
+        });
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            WebhookPayload payload = WebhookPayload.disconnect(CONFIG, SESSION_STATE, client, handler);
+            if (!payload.isEmpty()) {
+                WEBHOOK_SERVICE.enqueue(payload);
+            }
+            ALERT_CONTROLLER.onDisconnect();
+            FISHING_BOT.onDisconnect();
+            SESSION_STATE.clear();
+            nextHealthcheckTime = 0L;
+        });
+
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            WebhookPayload payload = WebhookPayload.startup(CONFIG, client);
+            if (!payload.isEmpty()) {
+                WEBHOOK_SERVICE.enqueue(payload);
+            }
+        });
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommandManager.literal("mcmod")
+                    .then(ClientCommandManager.literal("reload").executes(context -> {
+                        CONFIG.reload();
+                        context.getSource().sendFeedback(Text.literal("§a[mc-mod] Config reloaded"));
+                        return 1;
+                    }))
+            );
         });
     }
 }
