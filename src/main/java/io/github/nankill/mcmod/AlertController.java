@@ -134,7 +134,7 @@ public final class AlertController {
         if (!state.canSend(AlertType.SERVER_BROADCAST, config.serverBroadcastCooldownSeconds)) {
             return;
         }
-        webhookService.enqueue(buildAlert(
+        webhookService.enqueue(buildCriticalAlert(
                 " Server Broadcast",
                 overlay ? "Server sent an action-bar alert" : "Server sent an important message",
                 "#d35400",
@@ -329,7 +329,7 @@ public final class AlertController {
         }
         if (state.hasWorldChanged(currentWorld)) {
             state.updateSnapshot(currentWorld, currentPos);
-            webhookService.enqueue(buildAlert(
+            webhookService.enqueue(buildCriticalAlert(
                     " Dimension Change",
                     "You were moved to another dimension",
                     "#16a085",
@@ -348,7 +348,7 @@ public final class AlertController {
             return;
         }
         state.updateSnapshot(currentWorld, currentPos);
-        webhookService.enqueue(buildAlert(
+        webhookService.enqueue(buildCriticalAlert(
                 " Unexpected Teleport",
                 "You moved far away from your last AFK position",
                 "#2980b9",
@@ -414,7 +414,11 @@ public final class AlertController {
     }
 
     private WebhookPayload buildAlert(String title, String description, String color, List<WebhookPayload.Field> fields) {
-        return WebhookPayload.alert(title, description, color, fields);
+        return WebhookPayload.alert(title, description, color, fields, false);
+    }
+
+    private WebhookPayload buildCriticalAlert(String title, String description, String color, List<WebhookPayload.Field> fields) {
+        return WebhookPayload.alert(title, description, color, fields, true);
     }
 
     private String formatPosition(Vec3d position) {
