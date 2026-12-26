@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import java.text.Normalizer;
 import java.text.Normalizer.Form;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -22,15 +23,27 @@ public final class AlertController {
     private static final double NEARBY_PLAYER_RADIUS = 32.0d;
     private static final double NEARBY_CLOSE_RADIUS = 8.0d;
     private static final int LOW_HUNGER_THRESHOLD = 5;
-    private static final List<String> NEARBY_IGNORED_NAMES = List.of("fiski12", "alippullpower");
+    private static final long NEARBY_AGGREGATION_COOLDOWN_MS = 30_000L;
+
+    private static final List<String> NEARBY_IGNORED_NAMES = List.of(
+            "alippullpower", "reinny", "freecamera",
+            "rpg", "slimefun", "kakanin", "cit-a03a6564aa04",
+            "comingsoon1", "comingsoon2", "comingsoon3", "comingsoon4",
+            "survival", "misterguni", "oneblock", "parkour"
+    );
+
     private static final List<String> RARE_LOOT_KEYWORDS = List.of("legendary", "divine", "secret");
-    private static final List<String> TITLE_KEYWORDS = List.of("level up", "levelup", "skill level", "skill up");
+    private static final List<String> TITLE_KEYWORDS = List.of(
+            "level up", "levelup", "skill level", "skill up", "mentioned"
+    );
 
     private final ModConfig config;
     private final SessionState sessionState;
     private final WebhookService webhookService;
     private final AlertState state = new AlertState();
     private final Set<UUID> nearbyPlayersNotified = new HashSet<>();
+    private final List<String> pendingNearbyPlayers = new ArrayList<>();
+    private long lastNearbyFlushAt = 0L;
     private volatile boolean afkModeEnabled = true;
 
     public AlertController(ModConfig config, SessionState sessionState, WebhookService webhookService) {
@@ -50,11 +63,13 @@ public final class AlertController {
     public void onJoin(MinecraftClient client) {
         state.reset(client);
         nearbyPlayersNotified.clear();
+        pendingNearbyPlayers.clear();
     }
 
     public void onDisconnect() {
         state.reset(null);
         nearbyPlayersNotified.clear();
+        pendingNearbyPlayers.clear();
     }
 
     public void onClientTick(MinecraftClient client) {
@@ -77,16 +92,16 @@ public final class AlertController {
             return;
         }
         String senderName = sender == null ? "" : sender.getName();
-        if (!senderName.isBlank() && normalize(senderName).equals(normalize(sessionState.playerName()))) {
+        if (!senderName.isBlank()
+                && normalize(senderName).equals(normalize(sessionState.playerName()))) {
             return;
         }
-
         if (containsAnyKeyword(rawMessage, RARE_LOOT_KEYWORDS)) {
             if (!state.canSend(AlertType.CHAT_MENTION, config.chatMentionCooldownSeconds)) {
                 return;
             }
             webhookService.enqueue(buildAlert(
-                    " Rare Loot Announcement",
+                    "Rare Loot Announcement",
                     "A rare loot keyword appeared in chat",
                     "#f1c40f",
                     List.of(
@@ -98,7 +113,6 @@ public final class AlertController {
             ));
             return;
         }
-
         if (!isMentionMessage(rawMessage)) {
             return;
         }
@@ -106,7 +120,7 @@ public final class AlertController {
             return;
         }
         webhookService.enqueue(buildAlert(
-                " Chat Mention",
+                "Chat Mention",
                 "You were mentioned or whispered to",
                 "#8e44ad",
                 List.of(
@@ -135,7 +149,7 @@ public final class AlertController {
             return;
         }
         webhookService.enqueue(buildCriticalAlert(
-                " Server Broadcast",
+                "Server Broadcast",
                 overlay ? "Server sent an action-bar alert" : "Server sent an important message",
                 "#d35400",
                 List.of(
@@ -158,12 +172,12 @@ public final class AlertController {
         if (!containsAnyKeyword(rawTitle, TITLE_KEYWORDS)) {
             return;
         }
-        if (!state.canSend(AlertType.CHAT_MENTION, config.chatMentionCooldownSeconds)) {
+        if (!state.canSend(AlertType.TITLE_NOTIFICATION, config.chatMentionCooldownSeconds)) {
             return;
         }
         webhookService.enqueue(buildAlert(
-                " Title Notification",
-                "Server title matched a level/skill keyword",
+                "Title Notification",
+                "Server title matched a level/skill/mention keyword",
                 "#9b59b6",
                 List.of(
                         WebhookPayload.field("Player", sessionState.playerName(), true),
@@ -184,7 +198,7 @@ public final class AlertController {
         }
         state.setLowHungerArmed(false);
         webhookService.enqueue(buildAlert(
-                " Low Hunger",
+                "Low Hunger",
                 "Your hunger is at or below 1/4",
                 "#e67e22",
                 List.of(
@@ -209,30 +223,41 @@ public final class AlertController {
             if (isIgnoredNearbyName(otherName)) {
                 continue;
             }
+            if (normalize(otherName).equals(normalize(sessionState.playerName()))) {
+                continue;
+            }
             UUID uuid = other.getUuid();
             currentlyNearby.add(uuid);
             if (nearbyPlayersNotified.contains(uuid)) {
                 continue;
             }
             nearbyPlayersNotified.add(uuid);
-
             boolean close = distance <= NEARBY_CLOSE_RADIUS;
-            String color = close ? "#e74c3c" : "#3498db";
-            String alertTitle = close ? " Player Nearby (CLOSE)" : " Player Nearby";
+            String prefix = close ? "🔴 " : "";
+            pendingNearbyPlayers.add(prefix + otherName
+                    + " (" + String.format(Locale.ROOT, "%.1f", distance) + "b)");
+        }
+        nearbyPlayersNotified.retainAll(currentlyNearby);
+
+        long now = System.currentTimeMillis();
+        if (!pendingNearbyPlayers.isEmpty()
+                && now - lastNearbyFlushAt >= NEARBY_AGGREGATION_COOLDOWN_MS) {
+            lastNearbyFlushAt = now;
+            List<String> toSend = new ArrayList<>(pendingNearbyPlayers);
+            pendingNearbyPlayers.clear();
+            String names = String.join(", ", toSend);
             webhookService.enqueue(buildAlert(
-                    alertTitle,
-                    "A player entered your 32-block radius",
-                    color,
+                    "Player Nearby",
+                    toSend.size() + " player(s) entered your radius",
+                    "#3498db",
                     List.of(
                             WebhookPayload.field("Player", sessionState.playerName(), true),
                             WebhookPayload.field("Server", sessionState.serverAddress(), true),
-                            WebhookPayload.field("Other Player", otherName, true),
-                            WebhookPayload.field("Distance", String.format(Locale.ROOT, "%.1f blocks", distance), true),
+                            WebhookPayload.field("Players", names, false),
                             WebhookPayload.field("Time", Instant.now().toString(), true)
                     )
             ));
         }
-        nearbyPlayersNotified.retainAll(currentlyNearby);
     }
 
     private boolean isIgnoredNearbyName(String name) {
@@ -261,7 +286,7 @@ public final class AlertController {
         }
         state.setInventoryFull(true);
         webhookService.enqueue(buildAlert(
-                " Inventory Full",
+                "Inventory Full",
                 "Your inventory has no free slots left",
                 "#f39c12",
                 List.of(
@@ -317,7 +342,7 @@ public final class AlertController {
         if (!config.enableUnexpectedTeleportAlert) {
             return;
         }
-        RegistryKey currentWorld = client.world.getRegistryKey();
+        RegistryKey<World> currentWorld = client.world.getRegistryKey();
         Vec3d currentPos = playerPosition(client);
         if (!state.hasSnapshot()) {
             state.updateSnapshot(currentWorld, currentPos);
@@ -330,7 +355,7 @@ public final class AlertController {
         if (state.hasWorldChanged(currentWorld)) {
             state.updateSnapshot(currentWorld, currentPos);
             webhookService.enqueue(buildCriticalAlert(
-                    " Dimension Change",
+                    "Dimension Change",
                     "You were moved to another dimension",
                     "#16a085",
                     List.of(
@@ -349,7 +374,7 @@ public final class AlertController {
         }
         state.updateSnapshot(currentWorld, currentPos);
         webhookService.enqueue(buildCriticalAlert(
-                " Unexpected Teleport",
+                "Unexpected Teleport",
                 "You moved far away from your last AFK position",
                 "#2980b9",
                 List.of(
@@ -413,11 +438,11 @@ public final class AlertController {
         return message.contains(keyword);
     }
 
-    private WebhookPayload buildAlert(String title, String description, String color, List<WebhookPayload.Field> fields) {
+    private WebhookPayload buildAlert(String title, String description, String color, List fields) {
         return WebhookPayload.alert(title, description, color, fields, false);
     }
 
-    private WebhookPayload buildCriticalAlert(String title, String description, String color, List<WebhookPayload.Field> fields) {
+    private WebhookPayload buildCriticalAlert(String title, String description, String color, List fields) {
         return WebhookPayload.alert(title, description, color, fields, true);
     }
 
@@ -443,6 +468,7 @@ public final class AlertController {
         INVENTORY_FULL,
         LOW_DURABILITY,
         CHAT_MENTION,
+        TITLE_NOTIFICATION,
         TELEPORT,
         SERVER_BROADCAST
     }
@@ -451,11 +477,12 @@ public final class AlertController {
         private boolean inventoryFull;
         private boolean lowDurabilityArmed;
         private boolean lowHungerArmed = true;
-        private RegistryKey lastWorld;
+        private RegistryKey<World> lastWorld;
         private Vec3d lastPosition;
         private long inventoryFullAt;
         private long lowDurabilityAt;
         private long chatMentionAt;
+        private long titleNotificationAt;
         private long teleportAt;
         private long serverBroadcastAt;
 
@@ -479,6 +506,7 @@ public final class AlertController {
                 case INVENTORY_FULL -> allow(now, cooldownMillis, inventoryFullAt, value -> inventoryFullAt = value);
                 case LOW_DURABILITY -> allow(now, cooldownMillis, lowDurabilityAt, value -> lowDurabilityAt = value);
                 case CHAT_MENTION -> allow(now, cooldownMillis, chatMentionAt, value -> chatMentionAt = value);
+                case TITLE_NOTIFICATION -> allow(now, cooldownMillis, titleNotificationAt, value -> titleNotificationAt = value);
                 case TELEPORT -> allow(now, cooldownMillis, teleportAt, value -> teleportAt = value);
                 case SERVER_BROADCAST -> allow(now, cooldownMillis, serverBroadcastAt, value -> serverBroadcastAt = value);
             };
@@ -512,12 +540,12 @@ public final class AlertController {
             return lastWorld != null && lastPosition != null;
         }
 
-        void updateSnapshot(RegistryKey world, Vec3d position) {
+        void updateSnapshot(RegistryKey<World> world, Vec3d position) {
             lastWorld = world;
             lastPosition = position;
         }
 
-        boolean hasWorldChanged(RegistryKey currentWorld) {
+        boolean hasWorldChanged(RegistryKey<World> currentWorld) {
             return lastWorld != null && currentWorld != null && !lastWorld.equals(currentWorld);
         }
 
