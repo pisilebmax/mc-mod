@@ -264,7 +264,7 @@ public final class FishingBot {
 
     private void switchHotbar(MinecraftClient client, int slot) {
         if (client.player == null || slot < 0 || slot > 8) return;
-        client.player.getInventory().selectedSlot = slot;
+        client.player.getInventory().setSelectedSlot(slot);
         if (client.getNetworkHandler() != null) {
             client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
         }
