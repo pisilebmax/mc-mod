@@ -1,4 +1,5 @@
 {
   "key.mcmod.toggle_afk": "Toggle AFK Notifications",
+  "key.mcmod.reload_config": "Reload mc-mod Config",
   "key.category.mcmod.main": "MC Mod"
 }
