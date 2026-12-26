@@ -1,14 +1,8 @@
 package io.github.nankill.mcmod;
 
-import com.sun.management.OperatingSystemMXBean;
-import java.lang.management.ManagementFactory;
-import java.lang.management.RuntimeMXBean;
-import java.net.InetAddress;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.SharedConstants;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.network.DisconnectionInfo;
@@ -19,9 +13,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
     private static final String PING_USER_ID = "990498278569295914";
 
     private static String buildMention(boolean critical) {
-        if (!critical) {
-            return null;
-        }
+        if (!critical) return null;
         return "<@" + PING_USER_ID + ">";
     }
 
@@ -38,51 +30,33 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         return new Field(safe(name), safeLimit(value), inline);
     }
 
+    // Startup ringan: cuma player, status, server, waktu. Tanpa system snapshot.
     public static WebhookPayload startup(ModConfig config, MinecraftClient client) {
-        if (!config.enableStartupMessage) {
-            return empty();
-        }
+        if (!config.enableStartupMessage) return empty();
         Instant now = Instant.now();
-        List<Field> gameFields = new ArrayList<>();
-        gameFields.add(new Field("Player", safe(startupPlayer(client)), true));
-        gameFields.add(new Field("Minecraft", safe(gameVersion()), true));
-        gameFields.add(new Field("Mod Version", safe(modVersion("mc-mod")), true));
-        gameFields.add(new Field("Fabric Loader", safe(modVersion("fabricloader")), true));
-        gameFields.add(new Field("Mods Loaded", String.valueOf(FabricLoader.getInstance().getAllMods().size()), true));
-        gameFields.add(new Field("Window", safe(windowSize(client)), true));
-        gameFields.add(new Field("FPS", safe(String.valueOf(readFps(client))), true));
-        gameFields.add(new Field("Game Dir", safeLimit(FabricLoader.getInstance().getGameDir().toString()), false));
-        gameFields.add(new Field("Time", DiscordTimestamps.full(now), false));
-        gameFields.add(new Field("Relative", DiscordTimestamps.relative(now), false));
-
-        List<Field> systemFields = new ArrayList<>();
-        systemFields.add(new Field("OS", safe(osName()), true));
-        systemFields.add(new Field("Java", safe(javaName()), true));
-        systemFields.add(new Field("Hostname", safe(hostname()), true));
-        systemFields.add(new Field("CPU", "unknown", false));
-        systemFields.add(new Field("CPU Cores", "unknown", true));
-        systemFields.add(new Field("System RAM", "unknown", true));
-        systemFields.add(new Field("Process", safe(processInfo()), true));
-        systemFields.add(new Field("Process RSS", "unknown", true));
-        systemFields.add(new Field("Heap", safe(heapUsage()), true));
-        systemFields.add(new Field("GPU", "unknown", false));
-
-        Embed gameEmbed = new Embed("Client Opened", "Minecraft client has started", parseColor("#f1c40f"), gameFields);
-        Embed systemEmbed = new Embed("System Snapshot", "Best-effort machine/runtime details", parseColor("#95a5a6"), systemFields);
-        return new WebhookPayload("mc-mod", null, List.of(gameEmbed, systemEmbed));
+        String server = "Not connected";
+        if (client != null && client.getCurrentServerEntry() != null) {
+            String address = client.getCurrentServerEntry().address;
+            if (address != null && !address.isBlank()) server = address;
+        }
+        String status = (client != null && client.player != null) ? "Connected" : "Client ready";
+        List<Field> fields = new ArrayList<>();
+        fields.add(new Field("Player", safe(startupPlayer(client)), true));
+        fields.add(new Field("Status", status, true));
+        fields.add(new Field("Server", safe(server), true));
+        fields.add(new Field("Time", DiscordTimestamps.full(now), false));
+        fields.add(new Field("Relative", DiscordTimestamps.relative(now), false));
+        Embed embed = new Embed("Client Started", "Minecraft client has started", parseColor("#f1c40f"), fields);
+        return new WebhookPayload("mc-mod", null, List.of(embed));
     }
 
     public static WebhookPayload join(ModConfig config, SessionState sessionState, MinecraftClient client) {
-        if (!config.enableJoinMessage) {
-            return empty();
-        }
+        if (!config.enableJoinMessage) return empty();
         return build("Join", "Player joined the server", sessionState, null, client, "#2ecc71", false);
     }
 
     public static WebhookPayload disconnect(ModConfig config, SessionState sessionState, MinecraftClient client, ClientPlayNetworkHandler handler) {
-        if (!config.enableDisconnectMessage) {
-            return empty();
-        }
+        if (!config.enableDisconnectMessage) return empty();
         String reason = "No reason provided";
         if (handler != null && handler.getConnection() != null) {
             DisconnectionInfo info = handler.getConnection().getDisconnectionInfo();
@@ -94,32 +68,22 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
     }
 
     public static WebhookPayload death(ModConfig config, SessionState sessionState, MinecraftClient client, Text message) {
-        if (!config.enableDeathMessage) {
-            return empty();
-        }
+        if (!config.enableDeathMessage) return empty();
         String deathMessage = message == null ? "unknown" : message.getString();
         return build("Death", safe(deathMessage), sessionState, null, client, "#c0392b", true);
     }
 
+    // Healthcheck ringan: cuma status connected, server, waktu.
     public static WebhookPayload healthcheck(ModConfig config, SessionState sessionState, MinecraftClient client) {
-        if (!config.enableHealthcheck) {
-            return empty();
-        }
-        Embed embed = new Embed(
-                "Healthcheck",
-                config.healthcheckMessage,
-                parseColor("#3498db"),
-                List.of(
-                        new Field("Player", sessionState.playerName(), true),
-                        new Field("Server", sessionState.serverAddress(), true),
-                        new Field("Window", safe(windowSize(client)), true),
-                        new Field("FPS", safe(String.valueOf(readFps(client))), true),
-                        new Field("CPU (Process)", safe(processCpu()), true),
-                        new Field("RAM (Heap)", safe(heapUsage()), true),
-                        new Field("RAM (RSS)", "unknown", true),
-                        new Field("Checked", DiscordTimestamps.full(Instant.now()), false)
-                )
-        );
+        if (!config.enableHealthcheck) return empty();
+        Instant now = Instant.now();
+        List<Field> fields = new ArrayList<>();
+        fields.add(new Field("Player", safe(sessionState.playerName()), true));
+        fields.add(new Field("Server", safe(sessionState.serverAddress()), true));
+        fields.add(new Field("Status", "Connected", true));
+        fields.add(new Field("Time", DiscordTimestamps.full(now), false));
+        fields.add(new Field("Relative", DiscordTimestamps.relative(now), false));
+        Embed embed = new Embed("Healthcheck", safe(config.healthcheckMessage), parseColor("#3498db"), fields);
         return new WebhookPayload("mc-mod", null, List.of(embed));
     }
 
@@ -163,127 +127,18 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         }
     }
 
-    private static String gameVersion() {
-        try {
-            Object version = SharedConstants.getGameVersion();
-            Object byName = invokeNoArg(version, "getName");
-            if (byName != null) {
-                return byName.toString();
-            }
-            Object byId = invokeNoArg(version, "getId");
-            if (byId != null) {
-                return byId.toString();
-            }
-        } catch (Exception ignored) {
-        }
-        return "unknown";
-    }
-
     private static String startupPlayer(MinecraftClient client) {
-        if (client.player != null) {
+        if (client != null && client.player != null) {
             return client.player.getName().getString();
         }
         Object session = invokeNoArg(client, "getSession");
-        if (session == null) {
-            return "unknown";
-        }
+        if (session == null) return "unknown";
         Object username = invokeNoArg(session, "getUsername");
         return username == null ? "unknown" : username.toString();
     }
 
-    private static String modVersion(String modId) {
-        return FabricLoader.getInstance()
-                .getModContainer(modId)
-                .map(container -> container.getMetadata().getVersion().getFriendlyString())
-                .orElse("unknown");
-    }
-
-    private static String windowSize(MinecraftClient client) {
-        if (client == null || client.getWindow() == null) {
-            return "unknown";
-        }
-        return client.getWindow().getWidth() + "x" + client.getWindow().getHeight();
-    }
-
-    private static int readFps(MinecraftClient client) {
-        if (client == null) return -1;
-        String[] methods = {"getCurrentFps", "getFps", "getFrameRate", "getFramerate", "getAverageFps", "getFrames"};
-        for (String m : methods) {
-            Object value = invokeNoArg(client, m);
-            if (value instanceof Number number) {
-                return number.intValue();
-            }
-        }
-        try {
-            java.lang.reflect.Field[] fields = MinecraftClient.class.getDeclaredFields();
-            for (java.lang.reflect.Field f : fields) {
-                String name = f.getName().toLowerCase();
-                if (!name.contains("fps") && !name.contains("frame")) continue;
-                f.setAccessible(true);
-                Object raw = f.get(client);
-                if (raw instanceof Number number) {
-                    return number.intValue();
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return -1;
-    }
-
-    private static String javaName() {
-        return System.getProperty("java.runtime.name", "java") + " " + System.getProperty("java.runtime.version", "unknown");
-    }
-
-    private static String osName() {
-        return System.getProperty("os.name", "unknown") + " " + System.getProperty("os.version", "unknown") + " (" + System.getProperty("os.arch", "unknown") + ")";
-    }
-
-    private static String hostname() {
-        try {
-            return InetAddress.getLocalHost().getHostName();
-        } catch (Exception ignored) {
-            return "unknown";
-        }
-    }
-
-    private static String processInfo() {
-        RuntimeMXBean runtime = ManagementFactory.getRuntimeMXBean();
-        long pid = ProcessHandle.current().pid();
-        long uptimeSec = runtime.getUptime() / 1000L;
-        return "pid=" + pid + ", up=" + uptimeSec + "s";
-    }
-
-    private static String heapUsage() {
-        Runtime runtime = Runtime.getRuntime();
-        long used = runtime.totalMemory() - runtime.freeMemory();
-        long max = runtime.maxMemory();
-        return toMiB(used) + " MiB / " + toMiB(max) + " MiB";
-    }
-
-    private static String processCpu() {
-        try {
-            OperatingSystemMXBean bean = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
-            if (bean == null) {
-                return "unknown";
-            }
-            double load = bean.getProcessCpuLoad();
-            if (load < 0.0d) {
-                return "unknown";
-            }
-            return String.format("%.1f%%", load * 100.0d);
-        } catch (Exception ignored) {
-            return "unknown";
-        }
-    }
-
-    private static long toMiB(long bytes) {
-        return bytes / (1024L * 1024L);
-    }
-
     private static Object invokeNoArg(Object target, String methodName) {
-        if (target == null) {
-            return null;
-        }
+        if (target == null) return null;
         try {
             java.lang.reflect.Method method = target.getClass().getMethod(methodName);
             return method.invoke(target);
@@ -293,17 +148,13 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
     }
 
     private static String safe(String value) {
-        if (value == null || value.isBlank()) {
-            return "unknown";
-        }
+        if (value == null || value.isBlank()) return "unknown";
         return value;
     }
 
     private static String safeLimit(String value) {
         String safe = safe(value);
-        if (safe.length() <= MAX_FIELD_VALUE_LEN) {
-            return safe;
-        }
+        if (safe.length() <= MAX_FIELD_VALUE_LEN) return safe;
         return safe.substring(0, MAX_FIELD_VALUE_LEN - 3) + "...";
     }
 
@@ -315,9 +166,6 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         return embeds == null || embeds.isEmpty();
     }
 
-    public record Embed(String title, String description, Integer color, List<Field> fields) {
-    }
-
-    public record Field(String name, String value, boolean inline) {
-    }
+    public record Embed(String title, String description, Integer color, List<Field> fields) {}
+    public record Field(String name, String value, boolean inline) {}
 }
