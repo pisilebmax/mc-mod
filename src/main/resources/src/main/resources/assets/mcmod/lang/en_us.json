@@ -1,5 +1,6 @@
 {
   "key.mcmod.toggle_afk": "Toggle AFK Notifications",
   "key.mcmod.reload_config": "Reload mc-mod Config",
+  "key.mcmod.toggle_fishing": "Toggle Fishing Bot",
   "key.category.mcmod.main": "MC Mod"
 }
