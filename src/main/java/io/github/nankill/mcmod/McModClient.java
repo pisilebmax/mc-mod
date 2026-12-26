@@ -6,27 +6,28 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.minecraft.client.option.KeyMapping;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import org.lwjgl.glfw.GLFW;
 
 public final class McModClient implements ClientModInitializer {
     static final ModConfig CONFIG = ModConfig.load();
     static final WebhookService WEBHOOK_SERVICE = new WebhookService(CONFIG);
     static final SessionState SESSION_STATE = new SessionState();
     static final AlertController ALERT_CONTROLLER = new AlertController(CONFIG, SESSION_STATE, WEBHOOK_SERVICE);
-    private static KeyMapping toggleAfkKey;
+    private static KeyBinding toggleAfkKey;
 
     @Override
     public void onInitializeClient() {
-        KeyMapping.Category category = KeyMapping.Category.register(
-                Identifier.fromNamespaceAndPath("mcmod", "main")
+        KeyBinding.Category category = KeyBinding.Category.create(
+                Identifier.of("mcmod", "main")
         );
-        toggleAfkKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        toggleAfkKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.mcmod.toggle_afk",
                 InputUtil.Type.KEYSYM,
-                InputUtil.KEY_K,
+                GLFW.GLFW_KEY_K,
                 category
         ));
 
@@ -53,11 +54,11 @@ public final class McModClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(ALERT_CONTROLLER::onClientTick);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (toggleAfkKey.consumeClick()) {
+            while (toggleAfkKey.wasPressed()) {
                 ALERT_CONTROLLER.toggleAfkMode();
                 if (client.player != null) {
                     String status = ALERT_CONTROLLER.isAfkModeEnabled() ? "ON" : "OFF";
-                    client.player.displayClientMessage(Text.literal("AFK notifications: " + status), true);
+                    client.player.sendMessage(Text.literal("AFK notifications: " + status), true);
                 }
             }
         });
