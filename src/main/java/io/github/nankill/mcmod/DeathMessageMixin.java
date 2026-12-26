@@ -1,4 +1,4 @@
-package io.github.nankill.mcmod;
+package io.github.nankill.mcmod.mixin;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
