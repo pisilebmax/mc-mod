@@ -1,6 +1,8 @@
 package io.github.nankill.mcmod;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -14,13 +16,16 @@ import org.lwjgl.glfw.GLFW;
 
 public final class McModClient implements ClientModInitializer {
     public static final ModConfig CONFIG = ModConfig.load();
-public static final WebhookService WEBHOOK_SERVICE = new WebhookService(CONFIG);
-public static final SessionState SESSION_STATE = new SessionState();
-public static final AlertController ALERT_CONTROLLER = new AlertController(CONFIG, SESSION_STATE, WEBHOOK_SERVICE);
+    public static final WebhookService WEBHOOK_SERVICE = new WebhookService(CONFIG);
+    public static final SessionState SESSION_STATE = new SessionState();
+    public static final AlertController ALERT_CONTROLLER = new AlertController(CONFIG, SESSION_STATE, WEBHOOK_SERVICE);
     private static KeyBinding toggleAfkKey;
+    private static KeyBinding reloadConfigKey;
 
     @Override
     public void onInitializeClient() {
+        MessageLogger.startSession();
+
         KeyBinding.Category category = KeyBinding.Category.create(
                 Identifier.of("mcmod", "main")
         );
@@ -30,6 +35,24 @@ public static final AlertController ALERT_CONTROLLER = new AlertController(CONFI
                 GLFW.GLFW_KEY_K,
                 category
         ));
+        reloadConfigKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.mcmod.reload_config",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN,
+                category
+        ));
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommandManager.literal("mcmod")
+                    .then(ClientCommandManager.literal("reload")
+                            .executes(context -> {
+                                boolean ok = CONFIG.reload();
+                                context.getSource().sendFeedback(Text.literal(
+                                        ok ? "mc-mod config reloaded" : "mc-mod config reload failed (see log)"
+                                ));
+                                return ok ? 1 : 0;
+                            })));
+        });
 
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             WebhookPayload payload = WebhookPayload.startup(CONFIG, client);
@@ -61,11 +84,23 @@ public static final AlertController ALERT_CONTROLLER = new AlertController(CONFI
                     client.player.sendMessage(Text.literal("AFK notifications: " + status), true);
                 }
             }
+            while (reloadConfigKey.wasPressed()) {
+                boolean ok = CONFIG.reload();
+                if (client.player != null) {
+                    client.player.sendMessage(Text.literal(
+                            ok ? "mc-mod config reloaded" : "mc-mod config reload failed (see log)"
+                    ), true);
+                }
+            }
         });
 
-        ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) ->
-                ALERT_CONTROLLER.onChatMessage(message, sender));
-        ClientReceiveMessageEvents.GAME.register((message, overlay) ->
-                ALERT_CONTROLLER.onGameMessage(message, overlay));
+        ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> {
+            MessageLogger.log("CHAT", message.getString());
+            ALERT_CONTROLLER.onChatMessage(message, sender);
+        });
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            MessageLogger.log(overlay ? "ACTIONBAR" : "GAME", message.getString());
+            ALERT_CONTROLLER.onGameMessage(message, overlay);
+        });
     }
 }
