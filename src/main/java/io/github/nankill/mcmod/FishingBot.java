@@ -97,15 +97,14 @@ public final class FishingBot {
 
         long now = System.currentTimeMillis();
 
-        // Pre-check: deteksi bobber hilang saat state fishing aktif
-        if (state == State.WAITING_BITE
-                || state == State.WAITING_HOOK
-                || state == State.PREPARE_REEL
-                || state == State.COUNTDOWN
-                || state == State.REELING) {
-
+        // FIX: bobber-lost check HANYA di WAITING_BITE
+        // State lain punya timeout sendiri, dan cegah race condition dgn catch subtitle
+        if (state == State.WAITING_BITE) {
             if (client.player.fishHook != null) {
-                bobberWasDetected = true;
+                if (!bobberWasDetected) {
+                    MessageLogger.log("FISHING", "Bobber detected");
+                    bobberWasDetected = true;
+                }
             } else if (bobberWasDetected && now - stateStartTime > BOBBER_LOST_GRACE_MS) {
                 MessageLogger.log("FISHING", "Bobber lost - recasting");
                 transition(State.CASTING, now);
@@ -290,7 +289,7 @@ public final class FishingBot {
             switchHotbar(client, switchSlot);
             transition(State.SWITCH_HOTBAR, now);
             bobberWasDetected = false;
-            MessageLogger.log("FISHING", "Catch: " + rarity + " - switching hotbar");
+            MessageLogger.log("FISHING", "Catch: " + rarity + " - switching hotbar to slot " + (switchSlot + 1));
         } else {
             transition(State.CASTING, now);
             bobberWasDetected = false;
