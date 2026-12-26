@@ -17,29 +17,29 @@ public final class ModConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("mc-mod.json");
 
-    public final String webhookUrl;
-    public final boolean enableStartupMessage;
-    public final boolean enableJoinMessage;
-    public final boolean enableDisconnectMessage;
-    public final boolean enableDeathMessage;
-    public final boolean enableHealthcheck;
-    public final boolean enableInventoryFullAlert;
-    public final boolean enableLowDurabilityAlert;
-    public final boolean enableChatMentionsAlert;
-    public final boolean enableUnexpectedTeleportAlert;
-    public final boolean enableServerBroadcastAlert;
-    public final long healthcheckMinutes;
-    public final String healthcheckMessage;
-    public final int inventoryFullCooldownSeconds;
-    public final int lowDurabilityThresholdPercent;
-    public final int lowDurabilityThresholdRemaining;
-    public final int lowDurabilityCooldownSeconds;
-    public final int teleportDistanceThreshold;
-    public final int teleportCooldownSeconds;
-    public final int chatMentionCooldownSeconds;
-    public final int serverBroadcastCooldownSeconds;
-    public final List<String> chatMentionKeywords;
-    public final List<String> serverBroadcastKeywords;
+    public String webhookUrl;
+    public boolean enableStartupMessage;
+    public boolean enableJoinMessage;
+    public boolean enableDisconnectMessage;
+    public boolean enableDeathMessage;
+    public boolean enableHealthcheck;
+    public boolean enableInventoryFullAlert;
+    public boolean enableLowDurabilityAlert;
+    public boolean enableChatMentionsAlert;
+    public boolean enableUnexpectedTeleportAlert;
+    public boolean enableServerBroadcastAlert;
+    public long healthcheckMinutes;
+    public String healthcheckMessage;
+    public int inventoryFullCooldownSeconds;
+    public int lowDurabilityThresholdPercent;
+    public int lowDurabilityThresholdRemaining;
+    public int lowDurabilityCooldownSeconds;
+    public int teleportDistanceThreshold;
+    public int teleportCooldownSeconds;
+    public int chatMentionCooldownSeconds;
+    public int serverBroadcastCooldownSeconds;
+    public List<String> chatMentionKeywords;
+    public List<String> serverBroadcastKeywords;
 
     private ModConfig(String webhookUrl, boolean enableStartupMessage, boolean enableJoinMessage, boolean enableDisconnectMessage, boolean enableDeathMessage, boolean enableHealthcheck, boolean enableInventoryFullAlert, boolean enableLowDurabilityAlert, boolean enableChatMentionsAlert, boolean enableUnexpectedTeleportAlert, boolean enableServerBroadcastAlert, long healthcheckMinutes, String healthcheckMessage, int inventoryFullCooldownSeconds, int lowDurabilityThresholdPercent, int lowDurabilityThresholdRemaining, int lowDurabilityCooldownSeconds, int teleportDistanceThreshold, int teleportCooldownSeconds, int chatMentionCooldownSeconds, int serverBroadcastCooldownSeconds, List<String> chatMentionKeywords, List<String> serverBroadcastKeywords) {
         this.webhookUrl = webhookUrl;
@@ -75,7 +75,13 @@ public final class ModConfig {
                 return defaults;
             }
             try (Reader reader = Files.newBufferedReader(CONFIG_PATH, StandardCharsets.UTF_8)) {
-                ModConfig config = GSON.fromJson(reader, ModConfigFile.class).toConfig();
+                ModConfigFile file = GSON.fromJson(reader, ModConfigFile.class);
+                if (file == null) {
+                    ModConfig defaults = defaults();
+                    defaults.save();
+                    return defaults;
+                }
+                ModConfig config = file.toConfig();
                 config.validate();
                 return config;
             }
@@ -83,6 +89,56 @@ public final class ModConfig {
             ModLog.warn("Failed to load config, using defaults", exception);
             return defaults();
         }
+    }
+
+    public boolean reload() {
+        try {
+            if (!Files.exists(CONFIG_PATH)) {
+                ModLog.warn("Config reload skipped: file missing", null);
+                return false;
+            }
+            try (Reader reader = Files.newBufferedReader(CONFIG_PATH, StandardCharsets.UTF_8)) {
+                ModConfigFile file = GSON.fromJson(reader, ModConfigFile.class);
+                if (file == null) {
+                    ModLog.warn("Config reload skipped: file empty or invalid JSON", null);
+                    return false;
+                }
+                ModConfig fresh = file.toConfig();
+                fresh.validate();
+                applyFrom(fresh);
+                ModLog.info("Config reloaded successfully");
+                return true;
+            }
+        } catch (Exception exception) {
+            ModLog.warn("Config reload failed, keeping current values", exception);
+            return false;
+        }
+    }
+
+    private void applyFrom(ModConfig other) {
+        this.webhookUrl = other.webhookUrl;
+        this.enableStartupMessage = other.enableStartupMessage;
+        this.enableJoinMessage = other.enableJoinMessage;
+        this.enableDisconnectMessage = other.enableDisconnectMessage;
+        this.enableDeathMessage = other.enableDeathMessage;
+        this.enableHealthcheck = other.enableHealthcheck;
+        this.enableInventoryFullAlert = other.enableInventoryFullAlert;
+        this.enableLowDurabilityAlert = other.enableLowDurabilityAlert;
+        this.enableChatMentionsAlert = other.enableChatMentionsAlert;
+        this.enableUnexpectedTeleportAlert = other.enableUnexpectedTeleportAlert;
+        this.enableServerBroadcastAlert = other.enableServerBroadcastAlert;
+        this.healthcheckMinutes = other.healthcheckMinutes;
+        this.healthcheckMessage = other.healthcheckMessage;
+        this.inventoryFullCooldownSeconds = other.inventoryFullCooldownSeconds;
+        this.lowDurabilityThresholdPercent = other.lowDurabilityThresholdPercent;
+        this.lowDurabilityThresholdRemaining = other.lowDurabilityThresholdRemaining;
+        this.lowDurabilityCooldownSeconds = other.lowDurabilityCooldownSeconds;
+        this.teleportDistanceThreshold = other.teleportDistanceThreshold;
+        this.teleportCooldownSeconds = other.teleportCooldownSeconds;
+        this.chatMentionCooldownSeconds = other.chatMentionCooldownSeconds;
+        this.serverBroadcastCooldownSeconds = other.serverBroadcastCooldownSeconds;
+        this.chatMentionKeywords = other.chatMentionKeywords;
+        this.serverBroadcastKeywords = other.serverBroadcastKeywords;
     }
 
     private static ModConfig defaults() {
