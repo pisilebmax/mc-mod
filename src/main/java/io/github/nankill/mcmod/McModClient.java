@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,25 +35,27 @@ public class McModClient implements ClientModInitializer {
         CONFIG.reload();
         MessageLogger.startSession();
 
+        KeyBinding.Category mcmodCategory = KeyBinding.Category.create(Identifier.of("mcmod", "main"));
+
         AFK_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.mcmod.toggle_afk",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_K,
-                "key.category.mcmod.main"
+                mcmodCategory
         ));
 
         RELOAD_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.mcmod.reload_config",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_UNKNOWN,
-                "key.category.mcmod.main"
+                mcmodCategory
         ));
 
         FISHING_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.mcmod.toggle_fishing",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_UNKNOWN,
-                "key.category.mcmod.main"
+                mcmodCategory
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -96,7 +99,6 @@ public class McModClient implements ClientModInitializer {
         });
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            SESSION_STATE.setSession(client);
             ALERT_CONTROLLER.onJoin(client);
             WebhookPayload payload = WebhookPayload.join(CONFIG, SESSION_STATE, client);
             if (!payload.isEmpty()) {
@@ -112,7 +114,6 @@ public class McModClient implements ClientModInitializer {
             }
             ALERT_CONTROLLER.onDisconnect();
             FISHING_BOT.onDisconnect();
-            SESSION_STATE.clear();
             nextHealthcheckTime = 0L;
         });
 
