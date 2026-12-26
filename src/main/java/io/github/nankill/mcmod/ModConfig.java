@@ -37,9 +37,10 @@ public class ModConfig {
             "restart in", "bảo trì", "bao tri", "maintenance", "reboot", "shutdown"
     ));
 
-    // NEW: fishing bot
+    // fishing bot
     public int fishingHotbarSwitchSlot = 2;
     public int fishingSwitchDelayMs = 2000;
+    public int fishingReelIntervalMs = 60;
 
     public ModConfig() {
     }
@@ -89,6 +90,7 @@ public class ModConfig {
         if (file.serverBroadcastKeywords != null) this.serverBroadcastKeywords = new ArrayList<>(file.serverBroadcastKeywords);
         this.fishingHotbarSwitchSlot = file.fishingHotbarSwitchSlot;
         this.fishingSwitchDelayMs = file.fishingSwitchDelayMs;
+        this.fishingReelIntervalMs = file.fishingReelIntervalMs;
     }
 
     public void validate() {
@@ -102,6 +104,8 @@ public class ModConfig {
         if (fishingHotbarSwitchSlot < 1 || fishingHotbarSwitchSlot > 9) fishingHotbarSwitchSlot = 2;
         if (fishingSwitchDelayMs < 500) fishingSwitchDelayMs = 500;
         if (fishingSwitchDelayMs > 10000) fishingSwitchDelayMs = 10000;
+        if (fishingReelIntervalMs < 40) fishingReelIntervalMs = 40;
+        if (fishingReelIntervalMs > 100) fishingReelIntervalMs = 100;
     }
 
     public static class ModConfigFile {
@@ -132,5 +136,6 @@ public class ModConfig {
         ));
         public int fishingHotbarSwitchSlot = 2;
         public int fishingSwitchDelayMs = 2000;
+        public int fishingReelIntervalMs = 60;
     }
 }
