@@ -1,6 +1,5 @@
 package io.github.nankill.mcmod;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -8,6 +7,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.option.KeyMapping;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
@@ -25,8 +25,8 @@ public final class McModClient implements ClientModInitializer {
         );
         toggleAfkKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key.mcmod.toggle_afk",
-                InputConstants.Type.KEYSYM,
-                InputConstants.KEY_K,
+                InputUtil.Type.KEYSYM,
+                InputUtil.KEY_K,
                 category
         ));
 
