@@ -95,8 +95,10 @@ public class McModClient implements ClientModInitializer {
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (message == null) return;
-            MessageLogger.log(overlay ? "ACTIONBAR" : "GAME", message.getString());
+            String raw = message.getString();
+            MessageLogger.log(overlay ? "ACTIONBAR" : "GAME", raw);
             ALERT_CONTROLLER.onGameMessage(message, overlay);
+            FISHING_BOT.onGameMessage(raw);
         });
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
