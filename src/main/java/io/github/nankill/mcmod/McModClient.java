@@ -34,6 +34,7 @@ public class McModClient implements ClientModInitializer {
     public void onInitializeClient() {
         CONFIG.reload();
         MessageLogger.startSession();
+        HudOverlay.register();
 
         KeyBinding.Category mcmodCategory = KeyBinding.Category.create(Identifier.of("mcmod", "main"));
 
