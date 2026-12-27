@@ -36,6 +36,8 @@ public class TitleMessageMixin {
         String raw = subtitle.getString();
         if (raw == null) return;
         MessageLogger.log("SUBTITLE", raw);
+        AlertController controller = McModClient.ALERT_CONTROLLER;
+        if (controller != null) controller.onSubtitleMessage(subtitle);
         FishingBot bot = McModClient.FISHING_BOT;
         if (bot != null) bot.onSubtitle(raw);
     }
