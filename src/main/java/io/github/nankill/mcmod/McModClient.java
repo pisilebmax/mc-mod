@@ -37,41 +37,18 @@ public class McModClient implements ClientModInitializer {
         HudOverlay.register();
 
         KeyBinding.Category mcmodCategory = KeyBinding.Category.create(Identifier.of("mcmod", "main"));
-
-        AFK_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.mcmod.toggle_afk",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_K,
-                mcmodCategory
-        ));
-
-        RELOAD_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.mcmod.reload_config",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_UNKNOWN,
-                mcmodCategory
-        ));
-
-        FISHING_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.mcmod.toggle_fishing",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_UNKNOWN,
-                mcmodCategory
-        ));
+        AFK_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.mcmod.toggle_afk", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, mcmodCategory));
+        RELOAD_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.mcmod.reload_config", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, mcmodCategory));
+        FISHING_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.mcmod.toggle_fishing", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, mcmodCategory));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (AFK_KEY.wasPressed()) {
-                ALERT_CONTROLLER.toggleAfkMode();
-            }
+            while (AFK_KEY.wasPressed()) ALERT_CONTROLLER.toggleAfkMode();
             while (RELOAD_KEY.wasPressed()) {
                 CONFIG.reload();
-                if (client.player != null) {
-                    client.player.sendMessage(Text.literal("§a[mc-mod] Config reloaded"), false);
-                }
+                if (client.player != null) client.player.sendMessage(Text.literal("§a[mc-mod] Config reloaded"), false);
             }
-            while (FISHING_KEY.wasPressed()) {
-                FISHING_BOT.toggle(client);
-            }
+            while (FISHING_KEY.wasPressed()) FISHING_BOT.toggle(client);
+
             ALERT_CONTROLLER.onClientTick(client);
             FISHING_BOT.onClientTick(client);
 
@@ -79,9 +56,7 @@ public class McModClient implements ClientModInitializer {
                 long now = System.currentTimeMillis();
                 if (now >= nextHealthcheckTime) {
                     WebhookPayload payload = WebhookPayload.healthcheck(CONFIG, SESSION_STATE, client);
-                    if (!payload.isEmpty()) {
-                        WEBHOOK_SERVICE.enqueue(payload);
-                    }
+                    if (!payload.isEmpty()) WEBHOOK_SERVICE.enqueue(payload);
                     nextHealthcheckTime = now + (CONFIG.healthcheckMinutes * 60_000L);
                 }
             }
@@ -102,19 +77,16 @@ public class McModClient implements ClientModInitializer {
         });
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            SESSION_STATE.onJoin(client);   // ✅ FIX: inisialisasi nama pemain & alamat server
             ALERT_CONTROLLER.onJoin(client);
             WebhookPayload payload = WebhookPayload.join(CONFIG, SESSION_STATE, client);
-            if (!payload.isEmpty()) {
-                WEBHOOK_SERVICE.enqueue(payload);
-            }
+            if (!payload.isEmpty()) WEBHOOK_SERVICE.enqueue(payload);
             nextHealthcheckTime = System.currentTimeMillis() + (CONFIG.healthcheckMinutes * 60_000L);
         });
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             WebhookPayload payload = WebhookPayload.disconnect(CONFIG, SESSION_STATE, client, handler);
-            if (!payload.isEmpty()) {
-                WEBHOOK_SERVICE.enqueue(payload);
-            }
+            if (!payload.isEmpty()) WEBHOOK_SERVICE.enqueue(payload);
             ALERT_CONTROLLER.onDisconnect();
             FISHING_BOT.onDisconnect();
             nextHealthcheckTime = 0L;
@@ -122,9 +94,7 @@ public class McModClient implements ClientModInitializer {
 
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             WebhookPayload payload = WebhookPayload.startup(CONFIG, client);
-            if (!payload.isEmpty()) {
-                WEBHOOK_SERVICE.enqueue(payload);
-            }
+            if (!payload.isEmpty()) WEBHOOK_SERVICE.enqueue(payload);
         });
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
