@@ -1,9 +1,8 @@
 package io.github.nankill.mcmod;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.Items;
@@ -18,7 +17,7 @@ public final class FishingBot {
     private static final long SIREN_PAUSE_MS = 1500L;
     private static final long TIMEOUT_WAITING_HOOK_MS = 3_000L;
     private static final long TIMEOUT_PREPARE_REEL_MS = 3_000L;
-    private static final long TIMEOUT_COUNTDOWN_MS = 10_000L;
+    private static final long TIMEOUT_COUNTDOWN_MS = 3_000L; // 3 detik
     private static final long TIMEOUT_REELING_MS = 20_000L;
     private static final long BOBBER_LOST_GRACE_MS = 2_000L;
     private static final long REELING_BOBBER_LOST_GRACE_MS = 3_000L;
@@ -26,7 +25,8 @@ public final class FishingBot {
     private static final int CAST_ATTEMPT_LIMIT = 100;
 
     private enum State {
-        IDLE, CASTING, WAITING_BITE, WAITING_HOOK, PREPARE_REEL, COUNTDOWN, REELING, SWITCH_HOTBAR
+        IDLE, CASTING, WAITING_BITE, WAITING_HOOK, PREPARE_REEL,
+        COUNTDOWN, REELING, SWITCH_HOTBAR
     }
 
     private State state = State.IDLE;
@@ -39,13 +39,8 @@ public final class FishingBot {
     private boolean bobberWasDetected = false;
     private String hookedRarity = null;
 
-    public boolean isEnabled() {
-        return enabled;
-    }
-
-    public String getStateName() {
-        return state.name();
-    }
+    public boolean isEnabled() { return enabled; }
+    public String getStateName() { return state.name(); }
 
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
@@ -75,9 +70,7 @@ public final class FishingBot {
     }
 
     public void onDisconnect() {
-        if (enabled) {
-            MessageLogger.log("FISHING", "Bot disabled on disconnect");
-        }
+        if (enabled) MessageLogger.log("FISHING", "Bot disabled on disconnect");
         enabled = false;
         state = State.IDLE;
         lastDimension = null;
@@ -101,12 +94,10 @@ public final class FishingBot {
             disable(client);
             return;
         }
-
         if (!enabled) return;
 
         long now = System.currentTimeMillis();
 
-        // Bobber-lost check di WAITING_BITE
         if (state == State.WAITING_BITE) {
             if (client.player.fishHook != null) {
                 if (!bobberWasDetected) {
@@ -121,7 +112,6 @@ public final class FishingBot {
             }
         }
 
-        // Bobber-lost check di REELING (fallback BAIT / subtitle missed)
         if (state == State.REELING) {
             if (client.player.fishHook != null) {
                 bobberWasDetected = true;
@@ -151,24 +141,16 @@ public final class FishingBot {
                 long waitTimeout = McModClient.CONFIG != null ? McModClient.CONFIG.fishingWaitBiteTimeoutMs : 25000L;
                 if (waitTimeout < 10_000L) waitTimeout = 10_000L;
                 if (waitTimeout > 60_000L) waitTimeout = 60_000L;
-                if (now - stateStartTime > waitTimeout) {
-                    transition(State.CASTING, now);
-                }
+                if (now - stateStartTime > waitTimeout) transition(State.CASTING, now);
                 break;
             case WAITING_HOOK:
-                if (now - stateStartTime > TIMEOUT_WAITING_HOOK_MS) {
-                    transition(State.CASTING, now);
-                }
+                if (now - stateStartTime > TIMEOUT_WAITING_HOOK_MS) transition(State.CASTING, now);
                 break;
             case PREPARE_REEL:
-                if (now - stateStartTime > TIMEOUT_PREPARE_REEL_MS) {
-                    transition(State.CASTING, now);
-                }
+                if (now - stateStartTime > TIMEOUT_PREPARE_REEL_MS) transition(State.CASTING, now);
                 break;
             case COUNTDOWN:
-                if (now - stateStartTime > TIMEOUT_COUNTDOWN_MS) {
-                    transition(State.CASTING, now);
-                }
+                if (now - stateStartTime > TIMEOUT_COUNTDOWN_MS) transition(State.CASTING, now);
                 break;
             case REELING:
                 handleReeling(client, now);
@@ -176,7 +158,6 @@ public final class FishingBot {
             case SWITCH_HOTBAR:
                 int delay = McModClient.CONFIG != null ? McModClient.CONFIG.fishingSwitchDelayMs : 2000;
                 if (now - stateStartTime >= delay) {
-                    switchHotbar(client, 0);
                     transition(State.CASTING, now);
                 }
                 break;
@@ -186,9 +167,7 @@ public final class FishingBot {
     private void handleCasting(MinecraftClient client, long now) {
         if (!holdingRod(client)) {
             castAttempts++;
-            if (castAttempts > CAST_ATTEMPT_LIMIT) {
-                disable(client);
-            }
+            if (castAttempts > CAST_ATTEMPT_LIMIT) disable(client);
             return;
         }
         castAttempts = 0;
@@ -204,12 +183,12 @@ public final class FishingBot {
             transition(State.CASTING, now);
             return;
         }
-        if (now - lastSirenTime < SIREN_PAUSE_MS) {
-            return;
-        }
+        if (now - lastSirenTime < SIREN_PAUSE_MS) return;
+
         long reelInterval = McModClient.CONFIG != null ? McModClient.CONFIG.fishingReelIntervalMs : 60L;
         if (reelInterval < 40L) reelInterval = 40L;
         if (reelInterval > 100L) reelInterval = 100L;
+
         if (now - lastReelClickTime >= reelInterval) {
             doCast(client);
             lastReelClickTime = now;
@@ -224,24 +203,29 @@ public final class FishingBot {
                 || message.contains("You can't use that here")
                 || message.contains("You cannot fish here")
                 || message.contains("You are too far away");
-
         if (castFail && state == State.WAITING_BITE && now - stateStartTime < CAST_FAIL_GRACE_MS) {
             MessageLogger.log("FISHING", "Cast failed - disabling bot");
             disable(MinecraftClient.getInstance());
             return;
         }
 
-        // Track hooked rarity from chat ("Target: COMMON" -> "COMMON")
-        if (message.startsWith("Target:")) {
-            String rarity = message.substring("Target:".length()).trim().toUpperCase();
+        // Deteksi rarity dari chat: "Target: COMMON" atau "TARGET: COMMON"
+        if (message.startsWith("Target:") || message.startsWith("TARGET:")) {
+            String rarity = message.substring(message.indexOf(':') + 1).trim().toUpperCase();
             if (!rarity.isEmpty()) {
                 hookedRarity = rarity;
                 MessageLogger.log("FISHING", "Hooked rarity tracked: " + rarity);
+                if (isSwitchRarity(rarity)) {
+                    MinecraftClient client = MinecraftClient.getInstance();
+                    if (client != null && client.player != null) {
+                        switchHotbar(client, 1); // slot 2 (index 1)
+                        MessageLogger.log("FISHING", "Early hotbar switch to slot 2 for " + rarity);
+                    }
+                }
             }
             return;
         }
 
-        // Catch confirm fallback via STREAK! chat (excludes "STREAK RESET!")
         if (message.startsWith("STREAK!") && state == State.REELING && hookedRarity != null) {
             MinecraftClient client = MinecraftClient.getInstance();
             if (client != null && client.player != null) {
@@ -270,11 +254,8 @@ public final class FishingBot {
             return;
         }
 
-        if (state == State.WAITING_BITE
-                && (title.contains("SOMETHING'S PULLING")
-                || title.contains("BITE")
-                || title.contains("FISH ON!")
-                || title.contains("STRIKE!"))) {
+        if (state == State.WAITING_BITE && (title.contains("SOMETHING'S PULLING") || title.contains("BITE")
+                || title.contains("FISH ON!") || title.contains("STRIKE!"))) {
             MinecraftClient client = MinecraftClient.getInstance();
             if (client != null && client.player != null) {
                 doCast(client);
@@ -284,20 +265,18 @@ public final class FishingBot {
             return;
         }
 
-        if (title.contains("HOOKED!")
-                && (state == State.WAITING_HOOK || state == State.WAITING_BITE)) {
+        if (title.contains("HOOKED!") && (state == State.WAITING_HOOK || state == State.WAITING_BITE)) {
             transition(State.PREPARE_REEL, now);
             return;
         }
 
-        if (title.contains("FISH HOOKED!")
-                && (state == State.PREPARE_REEL || state == State.WAITING_HOOK || state == State.WAITING_BITE)) {
+        if (title.contains("FISH HOOKED!") && (state == State.PREPARE_REEL || state == State.WAITING_HOOK
+                || state == State.WAITING_BITE)) {
             transition(State.COUNTDOWN, now);
             return;
         }
 
-        if (title.contains("REEL IT IN!")
-                && (state == State.COUNTDOWN || state == State.PREPARE_REEL
+        if (title.contains("REEL IT IN!") && (state == State.COUNTDOWN || state == State.PREPARE_REEL
                 || state == State.WAITING_HOOK || state == State.WAITING_BITE)) {
             transition(State.REELING, now);
             return;
@@ -327,13 +306,7 @@ public final class FishingBot {
     }
 
     private void handleCatch(MinecraftClient client, String rarity, long now) {
-        boolean isSwitchRarity = rarity.equals("JUNK")
-                || rarity.equals("VANILLA")
-                || rarity.equals("COMMON")
-                || rarity.equals("RARE")
-                || rarity.equals("BAIT");
-
-        if (isSwitchRarity) {
+        if (isSwitchRarity(rarity)) {
             int configured = McModClient.CONFIG != null ? McModClient.CONFIG.fishingHotbarSwitchSlot : 2;
             int switchSlot = Math.max(0, Math.min(8, configured - 1));
             switchHotbar(client, switchSlot);
@@ -345,6 +318,11 @@ public final class FishingBot {
             bobberWasDetected = false;
             MessageLogger.log("FISHING", "Catch: " + rarity + " - staying");
         }
+    }
+
+    private boolean isSwitchRarity(String rarity) {
+        return rarity.equals("JUNK") || rarity.equals("VANILLA") || rarity.equals("COMMON")
+                || rarity.equals("RARE") || rarity.equals("BAIT");
     }
 
     private void transition(State newState, long now) {
@@ -366,30 +344,10 @@ public final class FishingBot {
     private void switchHotbar(MinecraftClient client, int slot) {
         if (client.player == null || slot < 0 || slot > 8) return;
         PlayerInventory inv = client.player.getInventory();
-        boolean fieldSet = false;
-
-        // Path 1: reflection ke field selectedSlot (paling reliable di Yarn 1.21.11)
-        try {
-            Field f = PlayerInventory.class.getDeclaredField("selectedSlot");
-            f.setAccessible(true);
-            f.setInt(inv, slot);
-            fieldSet = true;
-        } catch (Exception ignored) {}
-
-        // Path 2: coba method setSelectedSlot kalau field gagal
-        if (!fieldSet) {
-            try {
-                Method m = PlayerInventory.class.getMethod("setSelectedSlot", int.class);
-                m.invoke(inv, slot);
-            } catch (Exception ignored) {}
+        inv.setSelectedSlot(slot); // Yarn 1.21.11 public API
+        if (client.getNetworkHandler() != null) {
+            client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
         }
-
-        // Path 3: packet ke server (selalu)
-        try {
-            if (client.getNetworkHandler() != null) {
-                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
-            }
-        } catch (Exception ignored) {}
     }
 
     private void sendActionBar(MinecraftClient client, String text) {
