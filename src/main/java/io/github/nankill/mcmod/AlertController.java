@@ -24,6 +24,8 @@ public final class AlertController {
     private static final double NEARBY_CLOSE_RADIUS = 8.0d;
     private static final int LOW_HUNGER_THRESHOLD = 5;
     private static final long NEARBY_AGGREGATION_COOLDOWN_MS = 30_000L;
+    private static final long TITLE_SUBTITLE_WINDOW_MS = 500L;
+    private static final long PENDING_TITLE_TIMEOUT_MS = 300L;
 
     private static final List<String> NEARBY_IGNORED_NAMES = List.of(
             "alippullpower", "reinny", "freecamera",
@@ -45,6 +47,10 @@ public final class AlertController {
     private final List<String> pendingNearbyPlayers = new ArrayList<>();
     private long lastNearbyFlushAt = 0L;
     private volatile boolean afkModeEnabled = true;
+    private String lastSubtitle = null;
+    private long lastSubtitleTime = 0L;
+    private String pendingTitle = null;
+    private long pendingTitleTime = 0L;
 
     public AlertController(ModConfig config, SessionState sessionState, WebhookService webhookService) {
         this.config = config;
@@ -58,24 +64,46 @@ public final class AlertController {
 
     public void toggleAfkMode() {
         afkModeEnabled = !afkModeEnabled;
+        if (!afkModeEnabled) {
+            pendingTitle = null;
+        }
     }
 
     public void onJoin(MinecraftClient client) {
         state.reset(client);
         nearbyPlayersNotified.clear();
         pendingNearbyPlayers.clear();
+        lastSubtitle = null;
+        lastSubtitleTime = 0L;
+        pendingTitle = null;
+        pendingTitleTime = 0L;
     }
 
     public void onDisconnect() {
         state.reset(null);
         nearbyPlayersNotified.clear();
         pendingNearbyPlayers.clear();
+        lastSubtitle = null;
+        lastSubtitleTime = 0L;
+        pendingTitle = null;
+        pendingTitleTime = 0L;
     }
 
     public void onClientTick(MinecraftClient client) {
         if (!afkModeEnabled || client == null || client.player == null || client.world == null) {
             return;
         }
+
+        // Pending title check: fire with available subtitle after timeout
+        if (pendingTitle != null && System.currentTimeMillis() - pendingTitleTime > PENDING_TITLE_TIMEOUT_MS) {
+            String title = pendingTitle;
+            pendingTitle = null;
+            String useSub = (lastSubtitle != null
+                    && System.currentTimeMillis() - lastSubtitleTime < TITLE_SUBTITLE_WINDOW_MS)
+                    ? lastSubtitle : null;
+            fireTitleAlert(title, useSub);
+        }
+
         checkInventoryFull(client);
         checkLowDurability(client);
         checkUnexpectedTeleport(client);
@@ -161,6 +189,14 @@ public final class AlertController {
         ));
     }
 
+    public void onSubtitleMessage(Text subtitle) {
+        if (subtitle == null) return;
+        String raw = subtitle.getString();
+        if (raw == null || raw.isBlank()) return;
+        lastSubtitle = raw;
+        lastSubtitleTime = System.currentTimeMillis();
+    }
+
     public void onTitleMessage(Text title) {
         if (!afkModeEnabled || !config.enableChatMentionsAlert || title == null) {
             return;
@@ -175,15 +211,32 @@ public final class AlertController {
         if (!state.canSend(AlertType.TITLE_NOTIFICATION, config.chatMentionCooldownSeconds)) {
             return;
         }
+
+        // If subtitle already fresh (subtitle came before title — e.g. level up)
+        if (lastSubtitle != null
+                && System.currentTimeMillis() - lastSubtitleTime < TITLE_SUBTITLE_WINDOW_MS) {
+            fireTitleAlert(rawTitle, lastSubtitle);
+            return;
+        }
+
+        // Buffer, wait for subtitle (title came before subtitle — e.g. mention)
+        pendingTitle = rawTitle;
+        pendingTitleTime = System.currentTimeMillis();
+    }
+
+    private void fireTitleAlert(String rawTitle, String subtitle) {
+        List<WebhookPayload.Field> fields = new ArrayList<>();
+        fields.add(WebhookPayload.field("Player", sessionState.playerName(), true));
+        fields.add(WebhookPayload.field("Server", sessionState.serverAddress(), true));
+        fields.add(WebhookPayload.field("Title", rawTitle, false));
+        if (subtitle != null && !subtitle.isBlank()) {
+            fields.add(WebhookPayload.field("Subtitle", subtitle, false));
+        }
         webhookService.enqueue(buildAlert(
                 "Title Notification",
                 "Server title matched a level/skill/mention keyword",
                 "#9b59b6",
-                List.of(
-                        WebhookPayload.field("Player", sessionState.playerName(), true),
-                        WebhookPayload.field("Server", sessionState.serverAddress(), true),
-                        WebhookPayload.field("Title", rawTitle, false)
-                )
+                fields
         ));
     }
 
