@@ -10,8 +10,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.RegistryKey;
@@ -28,16 +30,14 @@ public final class AlertController {
     private static final long PENDING_TITLE_TIMEOUT_MS = 300L;
 
     private static final List<String> NEARBY_IGNORED_NAMES = List.of(
-            "alippullpower", "reinny", "freecamera",
-            "rpg", "slimefun", "kakanin", "cit-a03a6564aa04",
-            "comingsoon1", "comingsoon2", "comingsoon3", "comingsoon4",
-            "survival", "misterguni", "oneblock", "parkour"
+            "alippullpower", "reinny", "freecamera"
     );
 
     private static final List<String> RARE_LOOT_KEYWORDS = List.of("legendary", "divine", "secret");
     private static final List<String> TITLE_KEYWORDS = List.of(
             "level up", "levelup", "skill level", "skill up", "mentioned"
     );
+    private static final Pattern WHISPER_PATTERN = Pattern.compile(">\\s*me\\s*[:\\s,]", Pattern.CASE_INSENSITIVE);
 
     private final ModConfig config;
     private final SessionState sessionState;
@@ -93,8 +93,6 @@ public final class AlertController {
         if (!afkModeEnabled || client == null || client.player == null || client.world == null) {
             return;
         }
-
-        // Pending title check: fire with available subtitle after timeout
         if (pendingTitle != null && System.currentTimeMillis() - pendingTitleTime > PENDING_TITLE_TIMEOUT_MS) {
             String title = pendingTitle;
             pendingTitle = null;
@@ -103,7 +101,6 @@ public final class AlertController {
                     ? lastSubtitle : null;
             fireTitleAlert(title, useSub);
         }
-
         checkInventoryFull(client);
         checkLowDurability(client);
         checkUnexpectedTeleport(client);
@@ -120,11 +117,15 @@ public final class AlertController {
             return;
         }
         String senderName = sender == null ? "" : sender.name();
+        boolean isFromPlayer = sender != null;
+        boolean isPlayerChatFormat = rawMessage.contains("『") && rawMessage.contains("』");
         if (!senderName.isBlank()
                 && normalize(senderName).equals(normalize(sessionState.playerName()))) {
             return;
         }
-        if (containsAnyKeyword(rawMessage, RARE_LOOT_KEYWORDS)) {
+        if (containsAnyKeyword(rawMessage, RARE_LOOT_KEYWORDS)
+                && !isFromPlayer
+                && !isPlayerChatFormat) {
             if (!state.canSend(AlertType.CHAT_MENTION, config.chatMentionCooldownSeconds)) {
                 return;
             }
@@ -139,6 +140,9 @@ public final class AlertController {
                             WebhookPayload.field("Message", rawMessage, false)
                     )
             ));
+            return;
+        }
+        if (isFromPlayer) {
             return;
         }
         if (!isMentionMessage(rawMessage)) {
@@ -211,15 +215,11 @@ public final class AlertController {
         if (!state.canSend(AlertType.TITLE_NOTIFICATION, config.chatMentionCooldownSeconds)) {
             return;
         }
-
-        // If subtitle already fresh (subtitle came before title — e.g. level up)
         if (lastSubtitle != null
                 && System.currentTimeMillis() - lastSubtitleTime < TITLE_SUBTITLE_WINDOW_MS) {
             fireTitleAlert(rawTitle, lastSubtitle);
             return;
         }
-
-        // Buffer, wait for subtitle (title came before subtitle — e.g. mention)
         pendingTitle = rawTitle;
         pendingTitleTime = System.currentTimeMillis();
     }
@@ -265,25 +265,19 @@ public final class AlertController {
     private void checkNearbyPlayers(MinecraftClient client) {
         Set<UUID> currentlyNearby = new HashSet<>();
         for (AbstractClientPlayerEntity other : client.world.getPlayers()) {
-            if (other == client.player) {
-                continue;
-            }
+            if (other == client.player) continue;
             double distance = Math.sqrt(client.player.squaredDistanceTo(other));
-            if (distance > NEARBY_PLAYER_RADIUS) {
-                continue;
-            }
+            if (distance > NEARBY_PLAYER_RADIUS) continue;
             String otherName = other.getName().getString();
-            if (isIgnoredNearbyName(otherName)) {
-                continue;
-            }
-            if (normalize(otherName).equals(normalize(sessionState.playerName()))) {
-                continue;
-            }
+            if (isIgnoredNearbyName(otherName)) continue;
+            if (normalize(otherName).equals(normalize(sessionState.playerName()))) continue;
+
+            // WHITELIST: hanya detect player yang ada di tab list (real player, bukan NPC)
+            if (!isInPlayerList(client, other.getUuid())) continue;
+
             UUID uuid = other.getUuid();
             currentlyNearby.add(uuid);
-            if (nearbyPlayersNotified.contains(uuid)) {
-                continue;
-            }
+            if (nearbyPlayersNotified.contains(uuid)) continue;
             nearbyPlayersNotified.add(uuid);
             boolean close = distance <= NEARBY_CLOSE_RADIUS;
             String prefix = close ? "🔴 " : "";
@@ -307,10 +301,23 @@ public final class AlertController {
                             WebhookPayload.field("Player", sessionState.playerName(), true),
                             WebhookPayload.field("Server", sessionState.serverAddress(), true),
                             WebhookPayload.field("Players", names, false),
-                            WebhookPayload.field("Time", Instant.now().toString(), true)
+                            WebhookPayload.field("Time", DiscordTimestamps.wib(Instant.now()), true)
                     )
             ));
         }
+    }
+
+    private boolean isInPlayerList(MinecraftClient client, UUID uuid) {
+        if (client.getNetworkHandler() == null) return false;
+        List<PlayerListEntry> entries = client.getNetworkHandler().getPlayerList();
+        if (entries == null) return false;
+        for (PlayerListEntry entry : entries) {
+            GameProfile profile = entry.getProfile();
+            if (profile != null && uuid.equals(profile.getId())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isIgnoredNearbyName(String name) {
@@ -324,19 +331,13 @@ public final class AlertController {
     }
 
     private void checkInventoryFull(MinecraftClient client) {
-        if (!config.enableInventoryFullAlert) {
-            return;
-        }
+        if (!config.enableInventoryFullAlert) return;
         if (!isInventoryFull(client.player.getInventory())) {
             state.setInventoryFull(false);
             return;
         }
-        if (state.isInventoryFull()) {
-            return;
-        }
-        if (!state.canSend(AlertType.INVENTORY_FULL, config.inventoryFullCooldownSeconds)) {
-            return;
-        }
+        if (state.isInventoryFull()) return;
+        if (!state.canSend(AlertType.INVENTORY_FULL, config.inventoryFullCooldownSeconds)) return;
         state.setInventoryFull(true);
         webhookService.enqueue(buildAlert(
                 "Inventory Full",
@@ -351,9 +352,7 @@ public final class AlertController {
     }
 
     private void checkLowDurability(MinecraftClient client) {
-        if (!config.enableLowDurabilityAlert) {
-            return;
-        }
+        if (!config.enableLowDurabilityAlert) return;
         ItemStack stack = client.player.getMainHandStack();
         if (stack.isEmpty() || !stack.isDamageable()) {
             state.setLowDurabilityArmed(false);
@@ -370,12 +369,8 @@ public final class AlertController {
             state.setLowDurabilityArmed(true);
             return;
         }
-        if (!state.isLowDurabilityArmed()) {
-            return;
-        }
-        if (!state.canSend(AlertType.LOW_DURABILITY, config.lowDurabilityCooldownSeconds)) {
-            return;
-        }
+        if (!state.isLowDurabilityArmed()) return;
+        if (!state.canSend(AlertType.LOW_DURABILITY, config.lowDurabilityCooldownSeconds)) return;
         state.setLowDurabilityArmed(false);
         webhookService.enqueue(buildAlert(
                 "⚠️ Low Durability",
@@ -392,9 +387,7 @@ public final class AlertController {
     }
 
     private void checkUnexpectedTeleport(MinecraftClient client) {
-        if (!config.enableUnexpectedTeleportAlert) {
-            return;
-        }
+        if (!config.enableUnexpectedTeleportAlert) return;
         RegistryKey<World> currentWorld = client.world.getRegistryKey();
         Vec3d currentPos = playerPosition(client);
         if (!state.hasSnapshot()) {
@@ -442,9 +435,7 @@ public final class AlertController {
     private boolean isInventoryFull(PlayerInventory inventory) {
         int size = inventory.size();
         for (int index = 0; index < size; index++) {
-            if (inventory.getStack(index).isEmpty()) {
-                return false;
-            }
+            if (inventory.getStack(index).isEmpty()) return false;
         }
         return true;
     }
@@ -468,26 +459,28 @@ public final class AlertController {
                 return true;
             }
         }
-        return containsAnyKeyword(normalizedMessage, List.of("/msg", "/tell", "/w", "whisper", "pm"));
+        if (isWhisperMessage(message)) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean isWhisperMessage(String message) {
+        if (message == null) return false;
+        return WHISPER_PATTERN.matcher(message).find();
     }
 
     private boolean containsAnyKeyword(String message, List<String> keywords) {
         String normalizedMessage = normalize(message);
         for (String keyword : keywords) {
-            if (keyword == null || keyword.isBlank()) {
-                continue;
-            }
-            if (normalizedMessage.contains(normalize(keyword))) {
-                return true;
-            }
+            if (keyword == null || keyword.isBlank()) continue;
+            if (normalizedMessage.contains(normalize(keyword))) return true;
         }
         return false;
     }
 
     private boolean containsWord(String message, String keyword) {
-        if (message.isBlank() || keyword.isBlank()) {
-            return false;
-        }
+        if (message.isBlank() || keyword.isBlank()) return false;
         return message.contains(keyword);
     }
 
@@ -508,9 +501,7 @@ public final class AlertController {
     }
 
     private String normalize(String value) {
-        if (value == null || value.isBlank()) {
-            return "";
-        }
+        if (value == null || value.isBlank()) return "";
         String normalized = Normalizer.normalize(value, Form.NFKD);
         normalized = normalized.replaceAll("\\p{M}+", "");
         normalized = normalized.toLowerCase(Locale.ROOT);
@@ -565,47 +556,22 @@ public final class AlertController {
             };
         }
 
-        boolean isInventoryFull() {
-            return inventoryFull;
-        }
-
-        void setInventoryFull(boolean inventoryFull) {
-            this.inventoryFull = inventoryFull;
-        }
-
-        boolean isLowDurabilityArmed() {
-            return lowDurabilityArmed;
-        }
-
-        void setLowDurabilityArmed(boolean lowDurabilityArmed) {
-            this.lowDurabilityArmed = lowDurabilityArmed;
-        }
-
-        boolean isLowHungerArmed() {
-            return lowHungerArmed;
-        }
-
-        void setLowHungerArmed(boolean lowHungerArmed) {
-            this.lowHungerArmed = lowHungerArmed;
-        }
-
-        boolean hasSnapshot() {
-            return lastWorld != null && lastPosition != null;
-        }
-
+        boolean isInventoryFull() { return inventoryFull; }
+        void setInventoryFull(boolean inventoryFull) { this.inventoryFull = inventoryFull; }
+        boolean isLowDurabilityArmed() { return lowDurabilityArmed; }
+        void setLowDurabilityArmed(boolean lowDurabilityArmed) { this.lowDurabilityArmed = lowDurabilityArmed; }
+        boolean isLowHungerArmed() { return lowHungerArmed; }
+        void setLowHungerArmed(boolean lowHungerArmed) { this.lowHungerArmed = lowHungerArmed; }
+        boolean hasSnapshot() { return lastWorld != null && lastPosition != null; }
         void updateSnapshot(RegistryKey<World> world, Vec3d position) {
             lastWorld = world;
             lastPosition = position;
         }
-
         boolean hasWorldChanged(RegistryKey<World> currentWorld) {
             return lastWorld != null && currentWorld != null && !lastWorld.equals(currentWorld);
         }
-
         double distanceFromSnapshot(Vec3d position) {
-            if (lastPosition == null || position == null) {
-                return 0.0d;
-            }
+            if (lastPosition == null || position == null) return 0.0d;
             return lastPosition.distanceTo(position);
         }
 
@@ -614,9 +580,7 @@ public final class AlertController {
         }
 
         private boolean allow(long now, long cooldownMillis, long lastStamp, StampSetter setter) {
-            if (now - lastStamp < cooldownMillis) {
-                return false;
-            }
+            if (now - lastStamp < cooldownMillis) return false;
             setter.set(now);
             return true;
         }
