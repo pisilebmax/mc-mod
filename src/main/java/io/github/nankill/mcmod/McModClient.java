@@ -151,11 +151,6 @@ public class McModClient implements ClientModInitializer {
                         context.getSource().sendFeedback(Text.literal("§a[mc-mod] Config reloaded"));
                         return 1;
                     }))
-                    .then(ClientCommandManager.literal("config").executes(context -> {
-                        MinecraftClient client = MinecraftClient.getInstance();
-                        client.send(() -> client.setScreen(new ConfigScreen(client.currentScreen)));
-                        return 1;
-                    }))
             );
         });
     }
