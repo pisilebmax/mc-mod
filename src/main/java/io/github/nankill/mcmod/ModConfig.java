@@ -43,6 +43,10 @@ public class ModConfig {
     public int fishingReelIntervalMs = 60;
     public long fishingWaitBiteTimeoutMs = 25000L;
 
+    // auto-clicker
+    public int autoClickerIntervalMs = 500;
+    public int autoClickerRandomPercent = 20;
+
     public ModConfig() {
     }
 
@@ -59,6 +63,17 @@ public class ModConfig {
                 applyFrom(file);
                 validate();
             }
+        } catch (Exception e) {
+            // silent
+        }
+    }
+
+    public void save() {
+        try {
+            Path configPath = FabricLoader.getInstance()
+                    .getConfigDir().resolve("mc-mod.json");
+            String json = GSON.toJson(this);
+            Files.writeString(configPath, json);
         } catch (Exception e) {
             // silent
         }
@@ -93,6 +108,8 @@ public class ModConfig {
         this.fishingSwitchDelayMs = file.fishingSwitchDelayMs;
         this.fishingReelIntervalMs = file.fishingReelIntervalMs;
         this.fishingWaitBiteTimeoutMs = file.fishingWaitBiteTimeoutMs;
+        this.autoClickerIntervalMs = file.autoClickerIntervalMs;
+        this.autoClickerRandomPercent = file.autoClickerRandomPercent;
     }
 
     public void validate() {
@@ -110,6 +127,10 @@ public class ModConfig {
         if (fishingReelIntervalMs > 100) fishingReelIntervalMs = 100;
         if (fishingWaitBiteTimeoutMs < 10_000L) fishingWaitBiteTimeoutMs = 10_000L;
         if (fishingWaitBiteTimeoutMs > 60_000L) fishingWaitBiteTimeoutMs = 60_000L;
+        if (autoClickerIntervalMs < 50) autoClickerIntervalMs = 50;
+        if (autoClickerIntervalMs > 5000) autoClickerIntervalMs = 5000;
+        if (autoClickerRandomPercent < 0) autoClickerRandomPercent = 0;
+        if (autoClickerRandomPercent > 100) autoClickerRandomPercent = 100;
     }
 
     public static class ModConfigFile {
@@ -142,5 +163,7 @@ public class ModConfig {
         public int fishingSwitchDelayMs = 2000;
         public int fishingReelIntervalMs = 60;
         public long fishingWaitBiteTimeoutMs = 25000L;
+        public int autoClickerIntervalMs = 500;
+        public int autoClickerRandomPercent = 20;
     }
 }
