@@ -30,7 +30,6 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         return new Field(safe(name), safeLimit(value), inline);
     }
 
-    // Startup ringan: cuma player, status, server, waktu. Tanpa system snapshot.
     public static WebhookPayload startup(ModConfig config, MinecraftClient client) {
         if (!config.enableStartupMessage) return empty();
         Instant now = Instant.now();
@@ -44,8 +43,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         fields.add(new Field("Player", safe(startupPlayer(client)), true));
         fields.add(new Field("Status", status, true));
         fields.add(new Field("Server", safe(server), true));
-        fields.add(new Field("Time", DiscordTimestamps.full(now), false));
-        fields.add(new Field("Relative", DiscordTimestamps.relative(now), false));
+        fields.add(new Field("Time", DiscordTimestamps.wib(now), false));
         Embed embed = new Embed("Client Started", "Minecraft client has started", parseColor("#f1c40f"), fields);
         return new WebhookPayload("mc-mod", null, List.of(embed));
     }
@@ -73,7 +71,6 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         return build("Death", safe(deathMessage), sessionState, null, client, "#c0392b", true);
     }
 
-    // Healthcheck ringan: cuma status connected, server, waktu.
     public static WebhookPayload healthcheck(ModConfig config, SessionState sessionState, MinecraftClient client) {
         if (!config.enableHealthcheck) return empty();
         Instant now = Instant.now();
@@ -81,9 +78,8 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         fields.add(new Field("Player", safe(sessionState.playerName()), true));
         fields.add(new Field("Server", safe(sessionState.serverAddress()), true));
         fields.add(new Field("Status", "Connected", true));
-        fields.add(new Field("Time", DiscordTimestamps.full(now), false));
-        fields.add(new Field("Relative", DiscordTimestamps.relative(now), false));
-        Embed embed = new Embed("Healthcheck", safe(config.healthcheckMessage), parseColor("#3498db"), fields);
+        fields.add(new Field("Time", DiscordTimestamps.wib(now), false));
+        Embed embed = new Embed("Healthcheck", safe(config.healthcheckMessage), parseColor("#95a5a6"), fields);
         return new WebhookPayload("mc-mod", null, List.of(embed));
     }
 
@@ -92,8 +88,7 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         List<Field> fields = new ArrayList<>();
         fields.add(new Field("Player", sessionState.playerName(), true));
         fields.add(new Field("Server", sessionState.serverAddress(), true));
-        fields.add(new Field("Time", DiscordTimestamps.full(now), false));
-        fields.add(new Field("Relative", DiscordTimestamps.relative(now), false));
+        fields.add(new Field("Time", DiscordTimestamps.wib(now), false));
         if (reason != null && !reason.isBlank()) {
             fields.add(new Field("Reason", reason, false));
         }
@@ -111,11 +106,8 @@ public record WebhookPayload(String username, String content, List<Embed> embeds
         if (color == null) return null;
         String s = color.trim();
         if (s.isEmpty()) return null;
-        if (s.startsWith("#")) {
-            s = s.substring(1);
-        } else if (s.startsWith("0x") || s.startsWith("0X")) {
-            s = s.substring(2);
-        }
+        if (s.startsWith("#")) s = s.substring(1);
+        else if (s.startsWith("0x") || s.startsWith("0X")) s = s.substring(2);
         try {
             return Integer.parseInt(s, 16);
         } catch (NumberFormatException e) {
