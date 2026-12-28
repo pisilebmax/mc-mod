@@ -11,10 +11,10 @@
   "mixins": [
     "mc-mod.mixins.json"
   ],
-  "entrypoints": {
-    "client": [
-      "io.github.nankill.mcmod.McModClient"
-    ]
+"entrypoints": {
+    "client": ["io.github.nankill.mcmod.McModClient"],
+    "modmenu": ["io.github.nankill.mcmod.McModModMenu"]
+}
   },
   "depends": {
     "fabricloader": ">=0.16.9",
