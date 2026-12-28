@@ -309,11 +309,11 @@ public final class AlertController {
 
     private boolean isInPlayerList(MinecraftClient client, UUID uuid) {
         if (client.getNetworkHandler() == null) return false;
-        List<PlayerListEntry> entries = client.getNetworkHandler().getPlayerList();
+        java.util.Collection<PlayerListEntry> entries = client.getNetworkHandler().getPlayerList();
         if (entries == null) return false;
         for (PlayerListEntry entry : entries) {
             GameProfile profile = entry.getProfile();
-            if (profile != null && uuid.equals(profile.getId())) {
+            if (profile != null && uuid.equals(profile.id())) {
                 return true;
             }
         }
